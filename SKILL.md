@@ -18,6 +18,16 @@ Resolve `<skill dir>` from this file's own location (e.g. `~/.claude/skills/type
 - List templates: `python "<skill dir>/scripts/templates.py"` (name, family, description).
 - Check setup: `python "<skill dir>/scripts/doctor.py"` (engines found, font chain resolution per role).
 
+## Writing for typeset
+
+- Quote attribution: last line of a block quote starts with an em dash, `> — Source`.
+- Landscape page: `::: {.landscape}` ... `:::`.
+- `---` is a page break, not a rule. Always put a blank line after it; `---` straight above text is read as YAML and render fails with the line number. Never "fix" the user's file silently.
+- Front matter: `template: NAME`, `fonts: { body: "Font Name" }` (string or list, prepended to the chain), `template-options: { k: v }` (`options:` also works).
+- Wikilinks `[[Note]]` / `[[Note|alias]]` become plain text. No embeds or callouts.
+- Images must be in the document's folder or below; for `../` images use `--engine pandoc`.
+- An existing `NAME.typ` beside the source is preserved; with `--keep-typ` the kept file is `NAME.typeset.typ` (render prints `Kept: path`).
+
 ## Rules
 
 - Report render warnings verbatim (e.g. a character falling back to another font), plus the output PDF path.
