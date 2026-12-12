@@ -7,12 +7,13 @@ set -eu
 REPO_URL="https://github.com/orderlyquant/typeset"
 HOME_DIR="${TYPESET_HOME:-$HOME/.typeset}"
 SKILL_DIRS="${TYPESET_SKILL_DIRS:-$HOME/.claude/skills:$HOME/.agents/skills}"
-PY="${PYTHON:-}"
-if [ -z "$PY" ]; then
-  if command -v python3 >/dev/null 2>&1; then PY=python3
-  elif command -v python >/dev/null 2>&1; then PY=python
-  else echo "Python 3 not found. Install it first." >&2; exit 1; fi
-fi
+
+# A candidate counts only if it runs (skips stubs that exist on PATH but are not a real Python).
+PY=""
+for c in "${PYTHON:-}" python3 python; do
+  [ -n "$c" ] || continue
+  if "$c" --version >/dev/null 2>&1; then PY="$c"; break; fi
+done
 
 # 1. Clone or update
 if [ -d "$HOME_DIR/.git" ]; then
@@ -29,8 +30,10 @@ fi
 
 # 2. Python dependencies (no --user inside a virtualenv)
 USER_FLAG="--user"
-if "$PY" -c 'import sys; sys.exit(0 if sys.prefix != sys.base_prefix else 1)'; then USER_FLAG=""; fi
-if [ "${TYPESET_SKIP_PIP:-}" = "1" ]; then
+if [ -n "$PY" ] && "$PY" -c 'import sys; sys.exit(0 if sys.prefix != sys.base_prefix else 1)'; then USER_FLAG=""; fi
+if [ -z "$PY" ]; then
+  echo "skipping pip: no working Python" >&2
+elif [ "${TYPESET_SKIP_PIP:-}" = "1" ]; then
   echo "TYPESET_SKIP_PIP=1: skipping pip"
 else
   # shellcheck disable=SC2086
@@ -60,6 +63,14 @@ for dir in $SKILL_DIRS; do
   echo "Linked $target -> $HOME_DIR"
 done
 IFS=$OLDIFS
+
+# No working Python: the links are in place, but the scripts cannot run yet.
+if [ -z "$PY" ]; then
+  echo "error: no working Python 3 found (python3 and python were missing or failed '--version')." >&2
+  echo "       Install Python 3.9+ for your user only (no admin needed), then re-run this installer." >&2
+  echo "       On Windows use the python.org installer and choose \"Install for me only\"." >&2
+  exit 1
+fi
 
 # 4. Doctor, and offer the pip fallback if no engine is usable
 "$PY" "$HOME_DIR/scripts/doctor.py" || true
