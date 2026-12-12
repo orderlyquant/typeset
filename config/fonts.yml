@@ -1,0 +1,7 @@
+# Default font chains per role. Earlier entries win; later ones are fallbacks.
+body: ["Concourse T3", "Source Serif 4", "Libertinus Serif"]
+quote: ["Concourse T3", "Source Serif 4", "Libertinus Serif"]
+heading: ["Concourse T3", "Source Serif 4", "Libertinus Serif"]
+table: ["Concourse T3", "Source Serif 4", "Libertinus Serif"]
+code: ["DejaVu Sans Mono"]
+math: ["New Computer Modern Math"]

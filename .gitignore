@@ -1,0 +1,8 @@
+__pycache__/
+*.pdf
+tests/out/
+*.otf
+*.ttf
+!fonts/source-serif-4/*.otf
+.typeset-tmp/
+dist/
