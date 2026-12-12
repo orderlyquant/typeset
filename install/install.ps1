@@ -20,7 +20,9 @@ if (-not $Py) { Write-Error 'Python 3 not found. Install it first.'; exit 1 }
 
 # 1. Clone or update
 if (Test-Path (Join-Path $HomeDir '.git')) {
+    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     git -C $HomeDir rev-parse --abbrev-ref '@{u}' 2>$null | Out-Null
+    $ErrorActionPreference = $prev
     if ($LASTEXITCODE -eq 0) {
         git -C $HomeDir pull --ff-only
         if ($LASTEXITCODE -ne 0) { Write-Warning 'git pull failed; continuing with the existing checkout' }
@@ -41,8 +43,13 @@ if ($LASTEXITCODE -eq 0) { $UserFlag = @() }
 if ($env:TYPESET_SKIP_PIP -eq '1') {
     Write-Host 'TYPESET_SKIP_PIP=1: skipping pip'
 } else {
+    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     & $Py -m pip install @UserFlag -r (Join-Path $HomeDir 'requirements.txt')
-    if ($LASTEXITCODE -ne 0) { Write-Error 'pip install failed'; exit 1 }
+    $pipExit = $LASTEXITCODE
+    $ErrorActionPreference = $prev
+    if ($pipExit -ne 0) {
+        Write-Warning 'pip install failed; continuing. Use a virtualenv, or re-run pip install -r requirements.txt yourself.'
+    }
 }
 
 # 3. Link into skill folders
@@ -79,12 +86,14 @@ from typeset.engines import find_engines
 e = find_engines()
 print(1 if e.quarto or (e.pandoc and (e.typst_cli or e.typst_py)) else 0)
 '@
+$prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
 $HaveEngine = & $Py -c $Probe (Join-Path $HomeDir 'scripts') 2>$null
+$ErrorActionPreference = $prev
 if ("$HaveEngine".Trim() -ne '1') {
     $UserText = if ($UserFlag.Count) { '--user ' } else { '' }
     $Cmd = "$Py -m pip install ${UserText}typst pypandoc_binary"
     Write-Host "No rendering engine found. Fallback: $Cmd"
-    $answer = Read-Host 'Install fallback tools now? [y/N]'
+    try { $answer = Read-Host 'Install fallback tools now? [y/N]' } catch { $answer = '' }
     if ($answer -match '^(y|yes)$') {
         & $Py -m pip install @UserFlag typst pypandoc_binary
     } else {

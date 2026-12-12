@@ -34,7 +34,10 @@ if [ "${TYPESET_SKIP_PIP:-}" = "1" ]; then
   echo "TYPESET_SKIP_PIP=1: skipping pip"
 else
   # shellcheck disable=SC2086
-  "$PY" -m pip install $USER_FLAG -r "$HOME_DIR/requirements.txt"
+  if ! "$PY" -m pip install $USER_FLAG -r "$HOME_DIR/requirements.txt"; then
+    echo "warning: pip install failed; continuing. If Python is externally managed (PEP 668), use a virtualenv," >&2
+    echo "         or re-run: $PY -m pip install --user --break-system-packages -r $HOME_DIR/requirements.txt" >&2
+  fi
 fi
 
 # 3. Link into skill folders

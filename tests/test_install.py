@@ -52,7 +52,8 @@ def test_install_sh_backs_up_real_directory(tmp_path):
     assert len(baks) == 1 and (baks[0] / "keep.txt").read_text() == "mine"
 
 
-@pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh not installed")
+@pytest.mark.skipif(sys.platform != "win32" or shutil.which("pwsh") is None,
+                    reason="junctions need Windows and pwsh")
 def test_install_ps1(tmp_path):
     home = _clone(tmp_path)
     a = tmp_path / "skills"
@@ -63,3 +64,21 @@ def test_install_ps1(tmp_path):
         assert r.returncode == 0, r.stdout + r.stderr
         assert (a / "typeset").exists()
         assert (a / "typeset").resolve() == home.resolve()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX installer")
+def test_install_sh_links_even_if_pip_fails(tmp_path):
+    home = _clone(tmp_path)
+    a = tmp_path / "skills"
+    fake = tmp_path / "fakepython"
+    fake.write_text('#!/bin/sh\n[ "$1" = "-m" ] && [ "$2" = "pip" ] && { echo "externally-managed-environment" >&2; exit 1; }\n'
+                    'exec "%s" "$@"\n' % sys.executable)
+    fake.chmod(0o755)
+    env = _env(home, [a])
+    env.pop("TYPESET_SKIP_PIP")
+    env["PYTHON"] = str(fake)
+    r = subprocess.run(["sh", str(ROOT / "install" / "install.sh")], env=env, capture_output=True, text=True,
+                       stdin=subprocess.DEVNULL, timeout=300)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "pip install failed" in r.stderr
+    assert (a / "typeset").resolve() == home.resolve()
