@@ -28,6 +28,7 @@
     size: 11pt,
     margin: 1in,
     leading: 0.75em,
+    page-numbering: "1",
     options: options,
     body,
   )

@@ -19,6 +19,8 @@ FONT_DIR = REPO_ROOT / "fonts"
 WRAPPERS = REPO_ROOT / "wrappers"
 # Wikilinks first so links inside attributed quotes are rewritten before the quote is rendered.
 FILTERS = [WRAPPERS / "filters" / f for f in ("wikilinks.lua", "quote-attribution.lua", "landscape.lua")]
+# Run before Quarto parses its floats; later, Quarto would already have dropped the caption.
+PRE_AST_FILTERS = [WRAPPERS / "filters" / "table-captions.lua"]
 IMAGE_PATHS_FILTER = WRAPPERS / "pandoc-image-paths.lua"
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
@@ -56,7 +58,8 @@ def _render_quarto(src: Path, s: Staging, engines: Engines, keep_typ: bool) -> N
     meta = yaml.safe_load(s.meta_file.read_text(encoding="utf-8")) or {}
     meta.update({
         "template-partials": [s.rel_from_doc(s.template_partial), s.rel_from_doc(s.show_partial)],
-        "filters": [s.rel_from_doc(f) for f in FILTERS],
+        "filters": [{"path": s.rel_from_doc(f), "at": "pre-ast"} for f in PRE_AST_FILTERS]
+                   + [s.rel_from_doc(f) for f in FILTERS],
         "font-paths": [s.rel_from_doc(FONT_DIR)],
         "keep-typ": keep_typ,
         # Quarto reads a front matter `template:` (our template name) as a Pandoc template path.
@@ -77,7 +80,7 @@ def _render_pandoc(src: Path, s: Staging, engines: Engines, keep_typ: bool) -> N
     typ = s.dir / f"{src.stem}.typ"
 
     def pandoc(out: Path, extra_filters: List[Path], env: Optional[dict] = None) -> None:
-        filters = [a for f in FILTERS + extra_filters for a in ("--lua-filter", str(f))]
+        filters = [a for f in PRE_AST_FILTERS + FILTERS + extra_filters for a in ("--lua-filter", str(f))]
         _run(engines.pandoc + [str(src), "-t", "typst", "--template", str(tpl),
                                "--metadata-file", str(s.meta_file), *filters, "-o", str(out)],
              "Pandoc", env=env)
