@@ -5,11 +5,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from typeset.console import configure_streams  # noqa: E402
 from typeset.newdoc import new_document  # noqa: E402
 from typeset.templates import UnknownTemplateError  # noqa: E402
 
 
 def main(argv=None) -> int:
+    configure_streams()
     parser = argparse.ArgumentParser(description="Create a starter Markdown/Quarto document.")
     parser.add_argument("title")
     parser.add_argument("--kind", choices=["md", "qmd"], default="md")

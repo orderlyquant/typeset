@@ -17,21 +17,37 @@ class Engines:
     pandoc: Optional[List[str]]
     typst_cli: Optional[str]
     typst_py: bool
+    quarto_old: Optional[str] = None  # version string of a Quarto that was found but is older than 1.8
 
 
-def _quarto_ok(path: str) -> bool:
+MIN_QUARTO = (1, 8)
+MIN_PANDOC = (3, 1)  # first Pandoc with a Typst writer
+
+
+def _version_of(argv: List[str]) -> str:
     try:
-        out = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=30).stdout
+        return subprocess.run(argv + ["--version"], capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=30).stdout
     except (OSError, subprocess.SubprocessError):
-        return False
-    m = re.match(r"\s*(\d+)\.(\d+)", out)
-    return bool(m) and (int(m.group(1)), int(m.group(2))) >= (1, 8)
+        return ""
+
+
+def _quarto_version(path: str) -> Optional[str]:
+    m = re.match(r"\s*(\d+(?:\.\d+)*)", _version_of([path]))
+    return m.group(1) if m else None
+
+
+def _pandoc_version(exe: str) -> Optional[tuple]:
+    m = re.search(r"pandoc(?:\.exe)?\s+(\d+)\.(\d+)", _version_of([exe]))
+    return (int(m.group(1)), int(m.group(2))) if m else None
 
 
 def _find_pandoc(quarto: Optional[str]) -> Optional[List[str]]:
     exe = shutil.which("pandoc")
     if exe:
-        return [exe]
+        v = _pandoc_version(exe)
+        if v is not None and v >= MIN_PANDOC:  # older Pandoc has no Typst writer
+            return [exe]
     if quarto:
         return [quarto, "pandoc"]
     try:
@@ -44,15 +60,18 @@ def _find_pandoc(quarto: Optional[str]) -> Optional[List[str]]:
 
 def find_engines() -> Engines:
     quarto = shutil.which("quarto")
-    if quarto and not _quarto_ok(quarto):
-        quarto = None
+    quarto_old = None
+    if quarto:
+        v = _quarto_version(quarto)
+        if not v or tuple(int(x) for x in v.split(".")[:2]) < MIN_QUARTO:
+            quarto, quarto_old = None, v
     try:
         import typst  # noqa: F401
 
         typst_py = True
     except ImportError:
         typst_py = False
-    return Engines(quarto, _find_pandoc(quarto), shutil.which("typst"), typst_py)
+    return Engines(quarto, _find_pandoc(quarto), shutil.which("typst"), typst_py, quarto_old)
 
 
 def choose_engine(src: Path, engines: Engines, force: Optional[str] = None) -> str:
@@ -66,8 +85,9 @@ def choose_engine(src: Path, engines: Engines, force: Optional[str] = None) -> s
         return "quarto"
     if force == "quarto" and not quarto_usable:
         raise EngineError("Quarto 1.8+ not found: https://quarto.org/docs/get-started/")
-    if force == "pandoc" and not engines.pandoc:
-        raise EngineError("Pandoc not found. Run: python -m pip install --user typst pypandoc_binary")
+    if force == "pandoc" and not pandoc_usable:
+        raise EngineError(
+            "Pandoc and a Typst backend are both needed. Run: python -m pip install --user typst pypandoc_binary")
     if force in ("quarto", "pandoc"):
         return force
     if quarto_usable:

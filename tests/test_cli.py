@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest  # noqa: F401
+
 from conftest import run_cli
 
 
@@ -16,3 +18,17 @@ def test_doctor_reports_roles():
 def test_new_cli_prints_path(tmp_path):
     out = run_cli("new.py", "CLI doc", "--dir", str(tmp_path)).strip()
     assert out.endswith("_cli-doc.md") and (tmp_path / Path(out.strip()).name).is_file()
+
+
+def test_cli_survives_legacy_console_codepage(engine, tmp_path):
+    import os
+    import subprocess
+    import sys
+    from typeset.config import REPO_ROOT
+    src = tmp_path / "\u7b14\u8bb0.md"   # characters cp1252 cannot encode
+    src.write_text("# x\n", encoding="utf-8")
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"}
+    r = subprocess.run([sys.executable, str(REPO_ROOT / "scripts" / "render.py"), str(src), "--engine", engine],
+                       env=env, capture_output=True)
+    assert r.returncode == 0, r.stderr
+    assert "\u7b14\u8bb0.pdf".encode("utf-8") in r.stdout

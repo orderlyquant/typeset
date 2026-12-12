@@ -6,13 +6,15 @@ from typing import List, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from typeset.console import configure_streams  # noqa: E402
 from typeset.config import REPO_ROOT, load_fonts_config  # noqa: E402
 from typeset.engines import find_engines  # noqa: E402
 
 
 def _version(cmd: List[str]) -> str:
     try:
-        out = subprocess.run(cmd + ["--version"], capture_output=True, text=True, timeout=30).stdout
+        out = subprocess.run(cmd + ["--version"], capture_output=True, text=True, encoding="utf-8",
+                             errors="replace", timeout=30).stdout
     except (OSError, subprocess.SubprocessError):
         return "?"
     return out.strip().splitlines()[0] if out.strip() else "?"
@@ -28,7 +30,7 @@ def _available_fonts(engines) -> Optional[set]:
         return None
     try:
         out = subprocess.run(cmd + ["--font-path", str(REPO_ROOT / "fonts")],
-                             capture_output=True, text=True, timeout=120)
+                             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
     except (OSError, subprocess.SubprocessError):
         return None
     if out.returncode != 0:
@@ -37,9 +39,16 @@ def _available_fonts(engines) -> Optional[set]:
 
 
 def main() -> int:
+    configure_streams()
     e = find_engines()
     print("Engines")
-    print(f"  quarto:     {e.quarto + ' (' + _version([e.quarto]) + ')' if e.quarto else '(not found)'}")
+    if e.quarto:
+        quarto = f"{e.quarto} ({_version([e.quarto])})"
+    elif e.quarto_old:
+        quarto = f"(found {e.quarto_old}, needs 1.8+)"
+    else:
+        quarto = "(not found)"
+    print(f"  quarto:     {quarto}")
     print(f"  pandoc:     {' '.join(e.pandoc) + ' (' + _version(e.pandoc) + ')' if e.pandoc else '(not found)'}")
     print(f"  typst CLI:  {e.typst_cli + ' (' + _version([e.typst_cli]) + ')' if e.typst_cli else '(not found)'}")
     print(f"  typst (py): {'available' if e.typst_py else '(not found)'}")
