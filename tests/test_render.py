@@ -1,0 +1,143 @@
+import subprocess
+import sys
+
+import pytest
+
+from conftest import copy_sample
+from typeset.config import REPO_ROOT
+from typeset.engines import Engines, find_engines
+from typeset.pdffonts import unlisted_fonts
+from typeset.render import RenderError, render
+
+
+def test_renders_features(engine, tmp_path):
+    src = copy_sample("features.md", tmp_path)
+    r = render(src, engine=engine)
+    assert r.pdf == src.with_suffix(".pdf") and r.pdf.stat().st_size > 0
+    assert r.engine == engine
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["dot.png", "features.md", "features.pdf"]
+
+
+def test_keep_typ(engine, tmp_path):
+    src = copy_sample("features.md", tmp_path)
+    render(src, engine=engine, keep_typ=True)
+    assert src.with_suffix(".typ").exists()
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "dot.png", "features.md", "features.pdf", "features.typ"]
+
+
+def test_path_with_spaces_and_accents(engine, tmp_path):
+    d = tmp_path / "Robot Assistant" / "Ávila retreat"
+    d.mkdir(parents=True)
+    src = copy_sample("features.md", d)
+    assert render(src, engine=engine).pdf.exists()
+
+
+def test_obsidian_properties(engine, tmp_path):
+    assert render(copy_sample("obsidian.md", tmp_path), engine=engine).pdf.exists()
+
+
+def test_failure_leaves_no_clutter(engine, tmp_path):
+    src = tmp_path / "bad.md"
+    src.write_text("# x\n\n```{=typst}\n#let broken = (\n```\n")
+    with pytest.raises(RenderError) as exc:
+        render(src, engine=engine)
+    assert exc.value.log
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["bad.md"]
+
+
+def test_ci_fonts_are_listed(engine, tmp_path):  # Concourse absent in CI
+    r = render(copy_sample("features.md", tmp_path), engine=engine)
+    assert r.warnings == []
+
+
+def test_rare_glyph_warns(engine, tmp_path):
+    r = render(copy_sample("rare-glyph.md", tmp_path), engine=engine)
+    assert any("not in your preference list" in w for w in r.warnings)
+
+
+def test_template_precedence(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr("typeset.render.get_template", lambda n: seen.append(n) or (_ for _ in ()).throw(KeyError))
+    src = tmp_path / "a.md"
+    src.write_text("---\ntemplate: equity\n---\nx\n")
+    for arg in ("report", None):
+        with pytest.raises(KeyError):
+            render(src, template=arg)
+    src.write_text("x\n")
+    with pytest.raises(KeyError):
+        render(src)
+    assert seen == ["report", "equity", "concourse"]
+
+
+def test_unlisted_matching():
+    chains = {"body": ["Concourse T3", "Source Serif 4"], "math": ["New Computer Modern Math"]}
+    assert unlisted_fonts(
+        {"ConcourseT3-Bold", "SourceSerif4-Regular", "NewCMMath-Regular", "AppleColorEmoji"}, chains
+    ) == {"AppleColorEmoji"}
+
+
+def _cli(*args):
+    return subprocess.run([sys.executable, str(REPO_ROOT / "scripts" / "render.py"), *args],
+                          capture_output=True, text=True)
+
+
+def test_cli_prints_pdf_path(engine, tmp_path):
+    src = copy_sample("rare-glyph.md", tmp_path)
+    r = _cli(str(src), "--engine", engine)
+    assert r.returncode == 0, r.stderr
+    lines = r.stdout.splitlines()
+    assert lines[0] == str(src.with_suffix(".pdf"))
+    assert any(line.startswith("Warning: ") for line in lines[1:])
+
+
+def test_cli_unknown_template_exits_1(tmp_path):
+    src = tmp_path / "a.md"
+    src.write_text("x\n")
+    r = _cli(str(src), "--template", "nope")
+    assert r.returncode == 1
+    assert "Unknown template 'nope'" in r.stderr
+
+
+def test_cli_render_error_exits_1(engine, tmp_path):
+    src = tmp_path / "bad.md"
+    src.write_text("# x\n\n```{=typst}\n#let broken = (\n```\n")
+    r = _cli(str(src), "--engine", engine)
+    assert r.returncode == 1
+    assert r.stderr.strip()
+
+
+def test_keeps_existing_quarto_folders(engine, tmp_path):
+    src = copy_sample("features.md", tmp_path)
+    for d in ("features_files", ".quarto"):
+        (tmp_path / d).mkdir()
+        (tmp_path / d / "mine.txt").write_text("keep")
+    render(src, engine=engine)
+    assert (tmp_path / "features_files" / "mine.txt").exists()
+    assert (tmp_path / ".quarto" / "mine.txt").exists()
+
+
+def test_pandoc_with_typst_module(tmp_path, monkeypatch):
+    pytest.importorskip("typst")
+    real = find_engines()
+    if not real.pandoc:
+        pytest.skip("Pandoc not available")
+    monkeypatch.setattr("typeset.render.find_engines",
+                        lambda: Engines(None, real.pandoc, None, True))
+    src = copy_sample("features.md", tmp_path)
+    r = render(src, engine="pandoc")
+    assert r.pdf.stat().st_size > 0 and r.warnings == []
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["dot.png", "features.md", "features.pdf"]
+    bad = tmp_path / "bad.md"
+    bad.write_text("# x\n\n```{=typst}\n#let broken = (\n```\n")
+    with pytest.raises(RenderError) as exc:
+        render(bad, engine="pandoc")
+    assert "unclosed delimiter" in exc.value.log
+
+
+def test_front_matter_template_key(engine, tmp_path):
+    # Quarto reads a top-level `template:` as a Pandoc template path unless overridden.
+    src = tmp_path / "t.md"
+    src.write_text("---\ntitle: T\ntemplate: equity\n---\n\nHello\n")
+    render(src, engine=engine, keep_typ=True)
+    assert "Equity" in src.with_suffix(".typ").read_text(encoding="utf-8")
