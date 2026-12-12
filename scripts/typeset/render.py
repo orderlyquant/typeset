@@ -12,7 +12,7 @@ import yaml
 from .config import REPO_ROOT
 from .engines import Engines, choose_engine, find_engines
 from .pdffonts import embedded_fonts, unlisted_fonts
-from .stage import Staging, read_front_matter, resolve_fonts, stage
+from .stage import _FRONT, Staging, read_front_matter, resolve_fonts, stage
 from .templates import default_template_for, get_template
 
 FONT_DIR = REPO_ROOT / "fonts"
@@ -38,6 +38,7 @@ class RenderResult:
     pdf: Path
     engine: str
     warnings: List[str] = field(default_factory=list)
+    typ: Optional[Path] = None  # the kept .typ, when keep_typ was set
 
 
 def _run(argv: List[str], what: str, **kwargs) -> None:
@@ -106,22 +107,121 @@ def _render_pandoc(src: Path, s: Staging, engines: Engines, keep_typ: bool) -> N
         pandoc(src.with_suffix(".typ"), [])
 
 
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+
+
+def check_page_breaks(text: str) -> Optional[int]:
+    """Return the 1-based line of a `---` that Pandoc would read as a YAML block, else None.
+
+    A `---` line after a blank line and directly followed by text starts a YAML metadata block
+    (outside the opening front matter and code fences).
+    """
+    m = _FRONT.match(text.lstrip("\ufeff"))
+    first = text.lstrip("\ufeff")[:m.end()].count("\n") if m else 0
+    lines = text.lstrip("\ufeff").splitlines()
+    fence = None
+    for i in range(first, len(lines)):
+        line = lines[i]
+        f = _FENCE.match(line)
+        if f:
+            if fence is None:
+                fence = f.group(1)
+            elif f.group(1)[0] == fence[0] and len(f.group(1)) >= len(fence):
+                fence = None
+            continue
+        if fence or line.rstrip() != "---":
+            continue
+        prev_blank = i == 0 or not lines[i - 1].strip()
+        if prev_blank and i + 1 < len(lines) and lines[i + 1].strip():
+            return i + 1
+    return None
+
+
+def _quarto_project(src: Path) -> Optional[Path]:
+    for d in [src.parent, *src.parent.parents]:
+        for name in ("_quarto.yml", "_quarto.yaml"):
+            if (d / name).is_file():
+                return d / name
+    return None
+
+
+def _project_output_dir(cfg: Path) -> Optional[str]:
+    try:
+        data = yaml.safe_load(cfg.read_text(encoding="utf-8")) or {}
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    project = data.get("project")
+    out = project.get("output-dir") if isinstance(project, dict) else None
+    return str(out) if out else None
+
+
+def locate_pdf(src: Path, engine: str) -> Path:
+    """Find the PDF a render wrote: beside the source, or in an enclosing Quarto project's output-dir."""
+    pdf = src.with_suffix(".pdf")
+    cfg = _quarto_project(src) if engine == "quarto" else None
+    out = _project_output_dir(cfg) if cfg else None
+    if cfg and out:
+        cand = cfg.parent / out / src.parent.relative_to(cfg.parent) / pdf.name
+        if cand.is_file():
+            return cand
+    if pdf.is_file():
+        return pdf
+    if cfg and out:
+        raise RenderError(f"{engine} finished but {pdf.name} was not found. The document is inside a Quarto "
+                          f"project ({cfg}) whose output-dir is '{out}'; expected the PDF in that folder.")
+    raise RenderError(f"{engine} finished but {pdf.name} was not written")
+
+
+def _template_options(meta: dict) -> dict:
+    """Front-matter `template-options` (with `options` as an alias; template-options wins)."""
+    merged: dict = {}
+    for key in ("options", "template-options"):
+        if isinstance(meta.get(key), dict):
+            merged.update(meta[key])
+    return merged
+
+
 def render(src: Path, template: Optional[str] = None, engine: Optional[str] = None,
            keep_typ: bool = False) -> RenderResult:
-    """Render src to a PDF beside it; raises RenderError if an engine fails."""
+    """Render src to a PDF beside it; raises RenderError if an engine fails.
+
+    A `<stem>.typ` that already exists beside the source is moved aside for the render and restored
+    afterwards; with keep_typ the kept output is then written to `<stem>.typeset.typ`.
+    """
     src = Path(src).resolve()
+    line = check_page_breaks(src.read_text(encoding="utf-8", errors="replace"))
+    if line is not None:
+        raise RenderError(
+            f"line {line}: '---' is followed directly by text, so Pandoc/Quarto read it as the start of a YAML "
+            "block. Put a blank line after '---' (that is how you write a page break).")
     meta = read_front_matter(src)
     t = get_template(str(template or meta.get("template") or default_template_for(src.suffix)))
-    fonts = resolve_fonts(meta, t)
-    doc_options = meta.get("options")
-    options = {**t.options, **(doc_options if isinstance(doc_options, dict) else {})}
+    try:
+        fonts = resolve_fonts(meta, t)
+    except ValueError as exc:
+        raise RenderError(str(exc)) from None
+    options = {**t.options, **_template_options(meta)}
     engines = find_engines()
     chosen = choose_engine(src, engines, engine)
+
+    typ = src.with_suffix(".typ")
+    bak = typ.with_name(typ.name + ".typeset-bak")
+    kept = src.with_name(src.stem + ".typeset.typ")
+    moved = False
+    if typ.exists():
+        if bak.exists():
+            raise RenderError(f"{bak.name} already exists beside the source (left by an interrupted render?). "
+                              f"It may hold your original {typ.name}; move it back or delete it, then retry.")
+        typ.replace(bak)
+        moved = True
+    kept_path: Optional[Path] = None
 
     # Only remove what this render creates; leave anything the user already had.
     leftovers = [src.parent / f"{src.stem}_files", src.parent / ".quarto"]
     if not keep_typ:
-        leftovers.append(src.with_suffix(".typ"))
+        leftovers.append(typ)
     leftovers = [p for p in leftovers if not p.exists()]
     try:
         with stage(src, t, fonts, options) as s:
@@ -129,13 +229,18 @@ def render(src: Path, template: Optional[str] = None, engine: Optional[str] = No
                 _render_quarto(src, s, engines, keep_typ)
             else:
                 _render_pandoc(src, s, engines, keep_typ)
+        if keep_typ:
+            kept_path = kept if moved else typ
+            if moved and typ.exists():
+                typ.replace(kept)
+        pdf = locate_pdf(src, chosen)
     finally:
         for p in leftovers:
             _remove(p)
+        if moved:
+            _remove(typ)  # whatever this render left under the user's file name
+            bak.replace(typ)
 
-    pdf = src.with_suffix(".pdf")
-    if not pdf.is_file():
-        raise RenderError(f"{chosen} finished but {pdf.name} was not written")
     warnings = [f"Font not in your preference list was used: {n}"
                 for n in sorted(unlisted_fonts(embedded_fonts(pdf), fonts))]
-    return RenderResult(pdf, chosen, warnings)
+    return RenderResult(pdf, chosen, warnings, kept_path)

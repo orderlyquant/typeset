@@ -6,7 +6,7 @@ from typing import Dict, List, Optional
 
 import yaml
 
-from typeset.config import REPO_ROOT
+from typeset.config import REPO_ROOT, normalise_fonts
 
 TEMPLATES_DIR = REPO_ROOT / "templates"
 CORE_BASE = TEMPLATES_DIR / "_core" / "base.typ"
@@ -35,7 +35,10 @@ class UnknownTemplateError(LookupError):
 def _load_template(folder: Path) -> Template:
     with open(folder / "template.yml", encoding="utf-8") as fh:
         data = yaml.safe_load(fh) or {}
-    fonts = {role: [str(f) for f in chain] for role, chain in (data.get("fonts") or {}).items()}
+    try:
+        fonts = normalise_fonts(data.get("fonts"))
+    except ValueError as exc:
+        raise ValueError(f"{folder / 'template.yml'}: {exc}") from None
     return Template(
         name=folder.name,
         family=str(data.get("family", "")),

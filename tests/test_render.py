@@ -1,3 +1,4 @@
+import os
 import shutil
 import subprocess
 import sys
@@ -7,7 +8,7 @@ import pytest
 from conftest import copy_sample
 from typeset.config import REPO_ROOT
 from typeset.engines import Engines, find_engines
-from typeset.pdffonts import unlisted_fonts
+from typeset.pdffonts import embedded_fonts, unlisted_fonts
 from typeset.render import RenderError, render
 
 
@@ -185,3 +186,21 @@ def test_filters_and_byline_in_kept_typ(engine, tmp_path):
     assert "title: [Feature Sampler]" in typ
     assert "author: [Test Author]" in typ
     assert "date: [2026-12-12]" in typ
+
+
+def _concourse_installed() -> bool:
+    """True if Typst can see an installed font named Concourse T3 (False when we cannot probe)."""
+    e = find_engines()
+    cmd = [e.typst_cli, "fonts"] if e.typst_cli else [e.quarto, "typst", "fonts"] if e.quarto else None
+    if not cmd:
+        return False
+    out = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    return any(line.strip() == "Concourse T3" for line in out.stdout.splitlines())
+
+
+@pytest.mark.skipif(not os.environ.get("CI") and _concourse_installed(),
+                    reason="Concourse T3 is installed here, so Source Serif 4 is not the font in use")
+def test_source_serif_is_embedded_without_concourse(engine, tmp_path):
+    r = render(copy_sample("features.md", tmp_path), engine=engine)
+    fonts = embedded_fonts(r.pdf)
+    assert any(f.startswith("SourceSerif4") for f in fonts), fonts

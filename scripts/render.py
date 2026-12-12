@@ -5,12 +5,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from typeset.console import configure_streams  # noqa: E402
 from typeset.engines import EngineError  # noqa: E402
 from typeset.render import RenderError, render  # noqa: E402
 from typeset.templates import UnknownTemplateError  # noqa: E402
 
 
 def main(argv=None) -> int:
+    configure_streams()
     parser = argparse.ArgumentParser(description="Render Markdown/Quarto to PDF via Typst.")
     parser.add_argument("file", type=Path)
     parser.add_argument("--template", help="template name (default: front matter, then by file type)")
@@ -31,6 +33,8 @@ def main(argv=None) -> int:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
     print(result.pdf)
+    if result.typ:
+        print(f"Kept: {result.typ}")
     for warning in result.warnings:
         print(f"Warning: {warning}")
     return 0
