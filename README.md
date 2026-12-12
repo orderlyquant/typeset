@@ -33,7 +33,9 @@ Check the setup: `python ~/.typeset/scripts/doctor.py`.
 With a token in the `GITHUB_TOKEN` environment variable:
 
 ```sh
-git clone https://$GITHUB_TOKEN@github.com/orderlyquant/typeset ~/.typeset && sh ~/.typeset/install/install.sh
+git clone https://$GITHUB_TOKEN@github.com/orderlyquant/typeset ~/.typeset
+git -C ~/.typeset remote set-url origin https://github.com/orderlyquant/typeset   # drop the token from .git/config
+sh ~/.typeset/install/install.sh
 ```
 
 Chat sandboxes that take an uploaded skill: run `python scripts/build-zip.py` to produce `dist/typeset.zip` and upload that.

@@ -1,0 +1,65 @@
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _clone(tmp_path):
+    home = tmp_path / "home"
+    subprocess.run(["git", "clone", "-q", str(ROOT), str(home)], check=True)
+    return home
+
+
+def _env(home, skill_dirs):
+    env = dict(os.environ)
+    env.update(TYPESET_HOME=str(home), TYPESET_SKILL_DIRS=os.pathsep.join(str(d) for d in skill_dirs),
+               TYPESET_SKIP_PIP="1")
+    return env
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX installer")
+def test_install_sh(tmp_path):
+    home = _clone(tmp_path)
+    a, b = tmp_path / "claude-skills", tmp_path / "agents-skills"
+    env = _env(home, [a, b])
+    script = ROOT / "install" / "install.sh"
+    for _ in range(2):
+        r = subprocess.run(["sh", str(script)], env=env, capture_output=True, text=True,
+                           stdin=subprocess.DEVNULL, timeout=300)
+        assert r.returncode == 0, r.stdout + r.stderr
+        for d in (a, b):
+            assert (d / "typeset").is_symlink()
+            assert (d / "typeset").resolve() == home.resolve()
+    assert not list(a.glob("typeset.bak-*"))
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX installer")
+def test_install_sh_backs_up_real_directory(tmp_path):
+    home = _clone(tmp_path)
+    a = tmp_path / "skills"
+    (a / "typeset").mkdir(parents=True)
+    (a / "typeset" / "keep.txt").write_text("mine")
+    r = subprocess.run(["sh", str(ROOT / "install" / "install.sh")], env=_env(home, [a]),
+                       capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (a / "typeset").is_symlink()
+    baks = list(a.glob("typeset.bak-*"))
+    assert len(baks) == 1 and (baks[0] / "keep.txt").read_text() == "mine"
+
+
+@pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh not installed")
+def test_install_ps1(tmp_path):
+    home = _clone(tmp_path)
+    a = tmp_path / "skills"
+    env = _env(home, [a])
+    for _ in range(2):
+        r = subprocess.run(["pwsh", "-NoProfile", "-File", str(ROOT / "install" / "install.ps1")],
+                           env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert (a / "typeset").exists()
+        assert (a / "typeset").resolve() == home.resolve()
