@@ -1,6 +1,7 @@
 ---
 title: Feature Sampler
 author: Test Author
+date: 2026-12-12
 ---
 
 # Heading One

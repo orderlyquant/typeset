@@ -75,14 +75,18 @@ def _render_pandoc(src: Path, s: Staging, engines: Engines, keep_typ: bool) -> N
         encoding="utf-8",
     )
     typ = s.dir / f"{src.stem}.typ"
+
+    def pandoc(out: Path, extra_filters: List[Path], env: Optional[dict] = None) -> None:
+        filters = [a for f in FILTERS + extra_filters for a in ("--lua-filter", str(f))]
+        _run(engines.pandoc + [str(src), "-t", "typst", "--template", str(tpl),
+                               "--metadata-file", str(s.meta_file), *filters, "-o", str(out)],
+             "Pandoc", env=env)
+
     # The .typ is compiled from the staging folder with --root at the filesystem anchor,
     # so the image filter turns relative image paths into root-relative ones.
     root = Path(src.anchor)
     doc_dir = "/" + src.parent.relative_to(root).as_posix()
-    filters = [a for f in FILTERS + [IMAGE_PATHS_FILTER] for a in ("--lua-filter", str(f))]
-    _run(engines.pandoc + [str(src), "-t", "typst", "--template", str(tpl),
-                           "--metadata-file", str(s.meta_file), *filters, "-o", str(typ)],
-         "Pandoc", env={**os.environ, "TYPESET_DOC_DIR": doc_dir})
+    pandoc(typ, [IMAGE_PATHS_FILTER], {**os.environ, "TYPESET_DOC_DIR": doc_dir})
     pdf = src.with_suffix(".pdf")
     if engines.typst_cli:
         _run([engines.typst_cli, "compile", "--root", str(root), "--font-path", str(FONT_DIR), str(typ), str(pdf)],
@@ -95,7 +99,8 @@ def _render_pandoc(src: Path, s: Staging, engines: Engines, keep_typ: bool) -> N
         except Exception as exc:  # the typst module raises its own error types
             raise RenderError("Typst compile failed", str(exc)) from exc
     if keep_typ:
-        shutil.copyfile(typ, src.with_suffix(".typ"))
+        # The kept copy sits beside the source, so its image paths stay relative (as Quarto's do).
+        pandoc(src.with_suffix(".typ"), [])
 
 
 def render(src: Path, template: Optional[str] = None, engine: Optional[str] = None,

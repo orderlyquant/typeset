@@ -1,3 +1,4 @@
+import shutil
 import subprocess
 import sys
 
@@ -141,3 +142,28 @@ def test_front_matter_template_key(engine, tmp_path):
     src.write_text("---\ntitle: T\ntemplate: equity\n---\n\nHello\n")
     render(src, engine=engine, keep_typ=True)
     assert "Equity" in src.with_suffix(".typ").read_text(encoding="utf-8")
+
+
+def test_kept_typ_compiles_from_its_own_folder(engine, tmp_path):
+    if not shutil.which("typst"):
+        pytest.skip("no typst CLI")
+    src = copy_sample("features.md", tmp_path)
+    render(src, engine=engine, keep_typ=True)
+    out = tmp_path / "again.pdf"
+    # Default root = the .typ's folder, as when a user opens the kept file.
+    r = subprocess.run(["typst", "compile", "--font-path", str(REPO_ROOT / "fonts"), "features.typ", out.name],
+                       cwd=tmp_path, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert out.stat().st_size > 0
+
+
+def test_filters_and_byline_in_kept_typ(engine, tmp_path):
+    src = copy_sample("features.md", tmp_path)
+    render(src, engine=engine, keep_typ=True)
+    typ = src.with_suffix(".typ").read_text(encoding="utf-8")
+    assert "attribution: [Src, Doc]" in typ          # quote-attribution filter
+    assert "#landscape[" in typ                      # landscape filter
+    assert "[[" not in typ and "the alias" in typ    # wikilinks filter
+    assert "title: [Feature Sampler]" in typ
+    assert "author: [Test Author]" in typ
+    assert "date: [2026-12-12]" in typ
