@@ -1,13 +1,14 @@
 import shutil
 import subprocess
+import warnings
 from pathlib import Path
 
 import pytest
 import yaml
 
 from typeset.config import load_fonts_config
-from typeset.stage import read_front_matter, resolve_fonts, stage
-from typeset.templates import bundle_template, get_template
+from typeset.stage import options_to_typst, read_front_matter, resolve_fonts, stage
+from typeset.templates import bundle_template, fonts_to_typst, get_template
 
 
 def test_stage_cleans_up_on_error(tmp_path):
@@ -33,8 +34,7 @@ def test_stage_files_and_relative_paths(tmp_path):
         assert s.template_partial.read_text(encoding="utf-8") == bundle_template(t)
         assert "typeset-doc.with" in s.show_partial.read_text(encoding="utf-8")
         meta = yaml.safe_load(s.meta_file.read_text(encoding="utf-8"))
-        assert meta["typeset-fonts"] == {"body": ["A", "B"]}
-        assert meta["typeset-options"] == {"k": "v"}
+        assert "typeset-fonts-typst" in meta and "typeset-options-typst" in meta
         rel = s.rel_from_doc(s.template_partial)
         assert not Path(rel).is_absolute()
         assert (src.parent / rel).resolve() == s.template_partial.resolve()
@@ -65,29 +65,54 @@ def test_resolve_fonts_prepends_doc_fonts():
 
 
 def _pandocs():
-    cands = ["/Applications/quarto/bin/tools/aarch64/pandoc", "/opt/homebrew/bin/pandoc", shutil.which("pandoc")]
-    return [c for c in dict.fromkeys(cands) if c and Path(c).exists()]
+    """(label, argv) for every available Pandoc; Quarto's bundled one is located via quarto."""
+    found = []
+    if shutil.which("pandoc"):
+        found.append(("system", [shutil.which("pandoc")]))
+    if shutil.which("quarto"):
+        probe = subprocess.run(["quarto", "pandoc", "--version"], capture_output=True, text=True)
+        if probe.returncode == 0:
+            found.append(("quarto", ["quarto", "pandoc"]))
+    return found
 
 
-@pytest.mark.skipif(not _pandocs(), reason="no pandoc")
+SPECIAL = 'Foo_Bar *x* "q" \\ #h `t` ``u``'
+
+
+@pytest.mark.skipif(not _pandocs(), reason="no pandoc available")
 @pytest.mark.parametrize("fonts,options", [
     ({"body": ["EB Garamond", "Libertinus Serif"], "code": ["Menlo"]}, {"accent": "red"}),
+    ({"body": [SPECIAL]}, {"k_1": SPECIAL}),
     ({}, {}),
 ])
 def test_show_partial_renders_in_each_pandoc(tmp_path, fonts, options):
+    engines = _pandocs()
+    if not any(label == "quarto" for label, _ in engines):
+        warnings.warn("Quarto's bundled Pandoc not available; only system pandoc exercised")
     src = tmp_path / "d.md"; src.write_text("hello")
     with stage(src, get_template("concourse"), fonts, options) as s:
         tpl = tmp_path / "t.txt"
         tpl.write_text(s.show_partial.read_text(encoding="utf-8") + "\n$body$\n", encoding="utf-8")
-        for pandoc in _pandocs():
+        for _, argv in engines:
             out = subprocess.run(
-                [pandoc, str(src), "-t", "typst", "--template", str(tpl),
-                 "--metadata-file", str(s.meta_file), "-V", "title=T"],
+                argv + [str(src), "-t", "typst", "--template", str(tpl),
+                        "--metadata-file", str(s.meta_file), "-V", "title=T"],
                 capture_output=True, text=True, check=True).stdout
             assert "#show: typeset-doc.with(" in out
             assert "title: [T]" in out
-            if fonts:
-                assert '"EB Garamond","Libertinus Serif",' in out
-                assert '"accent": "red",' in out
-            else:
-                assert "fonts: (:)" in out and "options: (:)" in out
+            assert f"fonts: {fonts_to_typst(fonts)}," in out
+            assert f"options: {options_to_typst(options)}," in out
+
+
+@pytest.mark.skipif(shutil.which("typst") is None, reason="no typst CLI")
+def test_special_chars_compile(tmp_path):
+    src = tmp_path / "d.md"; src.write_text("hello")
+    with stage(src, get_template("concourse"), {"body": [SPECIAL]}, {"k": SPECIAL}) as s:
+        tpl = tmp_path / "t.txt"
+        tpl.write_text(s.show_partial.read_text(encoding="utf-8") + "\n$body$\n", encoding="utf-8")
+        out = subprocess.run(
+            ["pandoc", str(src), "-t", "typst", "--template", str(tpl), "--metadata-file", str(s.meta_file)],
+            capture_output=True, text=True, check=True).stdout
+    (tmp_path / "o.typ").write_text(bundle_template(get_template("concourse")) + "\n" + out, encoding="utf-8")
+    r = subprocess.run(["typst", "compile", str(tmp_path / "o.typ"), str(tmp_path / "o.pdf")], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr

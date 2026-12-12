@@ -11,10 +11,24 @@ from typing import Callable, Dict, Iterator, List
 import yaml
 
 from .config import REPO_ROOT, load_fonts_config, merge_fonts
-from .templates import Template, bundle_template
+from .templates import Template, _typst_string, bundle_template, fonts_to_typst
 
 SHOW_WRAPPER = REPO_ROOT / "wrappers" / "typst-show.typ"
 _FRONT = re.compile(r"\A---[ \t]*\r?\n(.*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|\Z)", re.DOTALL)
+
+
+def options_to_typst(options: dict) -> str:
+    """Format options as a Typst dictionary of string values."""
+    if not options:
+        return "(:)"
+    return "(" + ", ".join(f"{_typst_string(str(k))}: {_typst_string(str(v))}" for k, v in options.items()) + ")"
+
+
+def _raw_typst(code: str) -> str:
+    """Wrap code as a Pandoc raw typst inline so it passes through unescaped."""
+    longest = max((len(m) for m in re.findall(r"`+", code)), default=0)
+    fence = "`" * (longest + 1)
+    return f"{fence}{code}{fence}{{=typst}}"
 
 
 @dataclass
@@ -58,14 +72,11 @@ def stage(src: Path, template: Template, fonts: Dict[str, List[str]], options: d
         meta_file = tmp / "meta.yml"
         template_partial.write_text(bundle_template(template), encoding="utf-8")
         shutil.copyfile(SHOW_WRAPPER, show_partial)
-        # Empty maps are omitted: Pandoc treats an empty map as truthy, which
-        # would render `()` (an array) instead of `(:)` in the show partial.
         meta = {
-            "typeset-fonts": {k: list(v) for k, v in fonts.items() if v},
-            "typeset-options": {str(k): str(v) for k, v in (options or {}).items()},
+            "typeset-fonts-typst": _raw_typst(fonts_to_typst({k: list(v) for k, v in fonts.items() if v})),
+            "typeset-options-typst": _raw_typst(options_to_typst(options or {})),
         }
-        meta = {k: v for k, v in meta.items() if v}
-        meta_file.write_text(yaml.safe_dump(meta or {}, allow_unicode=True), encoding="utf-8")
+        meta_file.write_text(yaml.safe_dump(meta, allow_unicode=True), encoding="utf-8")
 
         def rel_from_doc(p: Path) -> str:
             return os.path.relpath(p, doc_dir).replace("\\", "/")
