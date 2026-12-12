@@ -174,3 +174,32 @@ def test_template_options_wins_over_alias(engine, tmp_path):
     render(src, engine=engine, keep_typ=True)
     typ = src.with_suffix(".typ").read_text(encoding="utf-8")
     assert '"k": "new"' in typ and '"old"' not in typ
+
+
+def test_locate_pdf_website_project_default_dir(tmp_path):
+    (tmp_path / "_quarto.yml").write_text("project:\n  type: website\n")
+    src = tmp_path / "notes" / "d.md"
+    src.parent.mkdir()
+    src.write_text("x")
+    out = tmp_path / "_site" / "notes" / "d.pdf"
+    out.parent.mkdir(parents=True)
+    out.write_text("pdf")
+    assert locate_pdf(src, "quarto") == out
+
+
+def test_locate_pdf_project_without_output_dir_names_quarto_yml(tmp_path):
+    (tmp_path / "_quarto.yml").write_text("project:\n  type: default\n")
+    src = tmp_path / "d.md"
+    src.write_text("x")
+    with pytest.raises(RenderError, match="_quarto.yml"):
+        locate_pdf(src, "quarto")
+
+
+def test_render_in_website_project_without_output_dir(tmp_path):
+    from conftest import _engines
+    if not _engines().quarto:
+        pytest.skip("Quarto 1.8+ not available")
+    (tmp_path / "_quarto.yml").write_text("project:\n  type: website\n")
+    src = copy_sample("features.md", tmp_path / "notes")
+    r = render(src, engine="quarto")
+    assert r.pdf.is_file() and r.pdf.name == "features.pdf"

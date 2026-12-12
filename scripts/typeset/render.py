@@ -145,20 +145,26 @@ def _quarto_project(src: Path) -> Optional[Path]:
     return None
 
 
-def _project_output_dir(cfg: Path) -> Optional[str]:
+def _project_config(cfg: Path) -> dict:
     try:
         data = yaml.safe_load(cfg.read_text(encoding="utf-8")) or {}
     except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _project_output_dir(cfg: Path) -> Optional[str]:
+    """The project's output-dir, else Quarto's default for its type (_site / _book), else None."""
+    project = _project_config(cfg).get("project")
+    if not isinstance(project, dict):
         return None
-    if not isinstance(data, dict):
-        return None
-    project = data.get("project")
-    out = project.get("output-dir") if isinstance(project, dict) else None
-    return str(out) if out else None
+    if project.get("output-dir"):
+        return str(project["output-dir"])
+    return {"website": "_site", "book": "_book"}.get(str(project.get("type")))
 
 
 def locate_pdf(src: Path, engine: str) -> Path:
-    """Find the PDF a render wrote: beside the source, or in an enclosing Quarto project's output-dir."""
+    """Find the PDF a render wrote: beside the source, or in an enclosing Quarto project's output dir."""
     pdf = src.with_suffix(".pdf")
     cfg = _quarto_project(src) if engine == "quarto" else None
     out = _project_output_dir(cfg) if cfg else None
@@ -168,9 +174,10 @@ def locate_pdf(src: Path, engine: str) -> Path:
             return cand
     if pdf.is_file():
         return pdf
-    if cfg and out:
+    if cfg:
+        where = f"whose output dir is '{out}'" if out else "which sets no output-dir"
         raise RenderError(f"{engine} finished but {pdf.name} was not found. The document is inside a Quarto "
-                          f"project ({cfg}) whose output-dir is '{out}'; expected the PDF in that folder.")
+                          f"project ({cfg}) {where}; check that project's settings.")
     raise RenderError(f"{engine} finished but {pdf.name} was not written")
 
 
