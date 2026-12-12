@@ -1,0 +1,58 @@
+"""Report available engines and, per role, which font from the chain is installed."""
+import subprocess
+import sys
+from pathlib import Path
+from typing import List, Optional
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from typeset.config import REPO_ROOT, load_fonts_config  # noqa: E402
+from typeset.engines import find_engines  # noqa: E402
+
+
+def _version(cmd: List[str]) -> str:
+    try:
+        out = subprocess.run(cmd + ["--version"], capture_output=True, text=True, timeout=30).stdout
+    except (OSError, subprocess.SubprocessError):
+        return "?"
+    return out.strip().splitlines()[0] if out.strip() else "?"
+
+
+def _available_fonts(engines) -> Optional[set]:
+    """Font family names Typst can see (system plus bundled fonts/), or None if no typst CLI."""
+    if engines.typst_cli:
+        cmd = [engines.typst_cli, "fonts"]
+    elif engines.quarto:
+        cmd = [engines.quarto, "typst", "fonts"]
+    else:
+        return None
+    try:
+        out = subprocess.run(cmd + ["--font-path", str(REPO_ROOT / "fonts")],
+                             capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if out.returncode != 0:
+        return None
+    return {line.strip() for line in out.stdout.splitlines() if line.strip()}
+
+
+def main() -> int:
+    e = find_engines()
+    print("Engines")
+    print(f"  quarto:     {e.quarto + ' (' + _version([e.quarto]) + ')' if e.quarto else '(not found)'}")
+    print(f"  pandoc:     {' '.join(e.pandoc) + ' (' + _version(e.pandoc) + ')' if e.pandoc else '(not found)'}")
+    print(f"  typst CLI:  {e.typst_cli + ' (' + _version([e.typst_cli]) + ')' if e.typst_cli else '(not found)'}")
+    print(f"  typst (py): {'available' if e.typst_py else '(not found)'}")
+    print("Fonts (first available in each role's chain)")
+    available = _available_fonts(e)
+    for role, chain in load_fonts_config().items():
+        if available is None:
+            found = "(unknown — no typst CLI)"
+        else:
+            found = next((f for f in chain if f in available), "(not found)")
+        print(f"  {role + ':':9} {found}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

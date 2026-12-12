@@ -99,3 +99,11 @@ needs_quarto_and_r = pytest.mark.skipif(
     not (_E.quarto and _has_r_packages()),
     reason="needs Quarto plus R with knitr and ggplot2",
 )
+
+
+def run_cli(script: str, *args: str) -> str:
+    """Run scripts/<script> with the current interpreter, assert exit 0, return stdout."""
+    path = Path(__file__).resolve().parent.parent / "scripts" / script
+    proc = subprocess.run([sys.executable, str(path), *args], capture_output=True, text=True, encoding="utf-8")
+    assert proc.returncode == 0, f"{script} exited {proc.returncode}: {proc.stderr}"
+    return proc.stdout
