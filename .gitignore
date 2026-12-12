@@ -3,6 +3,11 @@ __pycache__/
 tests/out/
 *.otf
 *.ttf
+*.ttc
+*.otc
+*.woff
+*.woff2
+*.dfont
 !fonts/source-serif-4/*.otf
 .typeset-tmp/
 dist/

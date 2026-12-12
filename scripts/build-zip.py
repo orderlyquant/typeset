@@ -15,15 +15,33 @@ def _wanted(path: Path) -> bool:
     return not (SKIP_PARTS & set(path.parts)) and path.suffix not in SKIP_SUFFIXES
 
 
-def build_zip(out: Path) -> Path:
+def _font_files(root: Path) -> list:
+    """Files under fonts/ whose folder carries an OFL.txt; everything else is left out and reported."""
+    files = []
+    fonts = root / "fonts"
+    if not fonts.is_dir():
+        return files
+    for child in sorted(fonts.iterdir()):
+        if child.is_dir() and (child / "OFL.txt").is_file():
+            files += sorted(p for p in child.rglob("*") if p.is_file())
+        else:
+            print(f"note: skipping fonts/{child.name} (no OFL.txt, so it may be a licensed font)", file=sys.stderr)
+    return files
+
+
+def build_zip(out: Path, root: Path = ROOT) -> Path:
+    root = Path(root).resolve()
     out = Path(out).resolve()
     out.parent.mkdir(parents=True, exist_ok=True)
-    files = [ROOT / f for f in INCLUDE_FILES if (ROOT / f).is_file()]
+    files = [root / f for f in INCLUDE_FILES if (root / f).is_file()]
     for d in INCLUDE_DIRS:
-        files += sorted(p for p in (ROOT / d).rglob("*") if p.is_file())
+        if d == "fonts":
+            files += _font_files(root)
+        else:
+            files += sorted(p for p in (root / d).rglob("*") if p.is_file())
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
         for p in files:
-            rel = p.relative_to(ROOT)
+            rel = p.relative_to(root)
             if _wanted(rel):
                 zf.write(p, "typeset/" + rel.as_posix())
     return out
@@ -32,8 +50,9 @@ def build_zip(out: Path) -> Path:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", default=str(ROOT / "dist" / "typeset.zip"))
+    ap.add_argument("--root", default=str(ROOT), help=argparse.SUPPRESS)  # for tests
     args = ap.parse_args(argv)
-    print(build_zip(Path(args.out)))
+    print(build_zip(Path(args.out), Path(args.root)))
     return 0
 
 
