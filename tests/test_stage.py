@@ -106,12 +106,16 @@ def test_show_partial_renders_in_each_pandoc(tmp_path, fonts, options):
 
 @pytest.mark.skipif(shutil.which("typst") is None, reason="no typst CLI")
 def test_special_chars_compile(tmp_path):
+    pandocs = _pandocs()
+    if not pandocs:
+        pytest.skip("no pandoc available")
+    pandoc_argv = pandocs[0][1]
     src = tmp_path / "d.md"; src.write_text("hello")
     with stage(src, get_template("concourse"), {"body": [SPECIAL]}, {"k": SPECIAL}) as s:
         tpl = tmp_path / "t.txt"
         tpl.write_text(s.show_partial.read_text(encoding="utf-8") + "\n$body$\n", encoding="utf-8")
         out = subprocess.run(
-            ["pandoc", str(src), "-t", "typst", "--template", str(tpl), "--metadata-file", str(s.meta_file)],
+            pandoc_argv + [str(src), "-t", "typst", "--template", str(tpl), "--metadata-file", str(s.meta_file)],
             capture_output=True, text=True, check=True).stdout
     (tmp_path / "o.typ").write_text(bundle_template(get_template("concourse")) + "\n" + out, encoding="utf-8")
     r = subprocess.run(["typst", "compile", str(tmp_path / "o.typ"), str(tmp_path / "o.pdf")], capture_output=True, text=True)

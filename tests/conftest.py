@@ -1,4 +1,5 @@
 import base64
+import functools
 import re
 import shutil
 import subprocess
@@ -79,12 +80,13 @@ def engine(request):
     return request.param
 
 
+@functools.lru_cache(maxsize=None)
 def _has_r_packages() -> bool:
     rscript = shutil.which("Rscript")
     if not rscript:
         return False
     try:
-        proc = subprocess.run([rscript, "-e", "library(knitr); library(ggplot2)"], capture_output=True, timeout=120)
+        proc = subprocess.run([rscript, "-e", "library(knitr); library(ggplot2)"], capture_output=True, timeout=60)
     except (OSError, subprocess.TimeoutExpired):
         return False
     return proc.returncode == 0
@@ -96,7 +98,7 @@ needs_both_engines = pytest.mark.skipif(
     reason="needs both Quarto and Pandoc + typst",
 )
 needs_quarto_and_r = pytest.mark.skipif(
-    not (_E.quarto and _has_r_packages()),
+    not _E.quarto or not _has_r_packages(),  # R is probed only when Quarto exists
     reason="needs Quarto plus R with knitr and ggplot2",
 )
 

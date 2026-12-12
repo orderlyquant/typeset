@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from conftest import run_cli
 
 
@@ -13,4 +15,4 @@ def test_doctor_reports_roles():
 
 def test_new_cli_prints_path(tmp_path):
     out = run_cli("new.py", "CLI doc", "--dir", str(tmp_path)).strip()
-    assert out.endswith("_cli-doc.md") and (tmp_path / out.rsplit("/", 1)[1]).is_file()
+    assert out.endswith("_cli-doc.md") and (tmp_path / Path(out.strip()).name).is_file()

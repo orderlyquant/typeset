@@ -52,7 +52,25 @@ def test_ci_fonts_are_listed(engine, tmp_path):  # Concourse absent in CI
     assert r.warnings == []
 
 
+def _system_font_covers_rare_glyph(workdir) -> bool:
+    """True if some installed font draws U+1F701 (embedded fonts differ with and without system fonts)."""
+    try:
+        import typst
+    except ImportError:
+        return True  # cannot probe; let the test assert
+    from typeset.pdffonts import embedded_fonts
+    workdir.mkdir(parents=True, exist_ok=True)
+    doc = workdir / "probe.typ"
+    doc.write_text("\U0001F701", encoding="utf-8")
+    with_sys, without_sys = workdir / "with.pdf", workdir / "without.pdf"
+    typst.compile(str(doc), output=str(with_sys))
+    typst.compile(str(doc), output=str(without_sys), ignore_system_fonts=True)
+    return embedded_fonts(with_sys) != embedded_fonts(without_sys)
+
+
 def test_rare_glyph_warns(engine, tmp_path):
+    if not _system_font_covers_rare_glyph(tmp_path / "probe"):
+        pytest.skip("no installed font covers U+1F701, so no unlisted font gets embedded")
     r = render(copy_sample("rare-glyph.md", tmp_path), engine=engine)
     assert any("not in your preference list" in w for w in r.warnings)
 
