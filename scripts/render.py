@@ -25,7 +25,7 @@ def main(argv=None) -> int:
     try:
         result = render(args.file, template=args.template, engine=args.engine, keep_typ=args.keep_typ)
     except RenderError as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        print(f"Error: {exc.message}", file=sys.stderr)
         if exc.log:
             print(exc.log, file=sys.stderr)
         return 1

@@ -25,11 +25,27 @@ _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 
 class RenderError(RuntimeError):
-    """An engine failed; `log` holds its output."""
+    """An engine failed; `message` says what failed and `log` holds the engine's output.
+
+    str() is the message plus the last LOG_TAIL lines of the log, so a traceback (CI, an agent)
+    shows why the engine failed; the CLI prints `message` and then the whole log instead.
+    """
+
+    LOG_TAIL = 40
 
     def __init__(self, message: str, log: str = ""):
         super().__init__(message)
+        self.message = message
         self.log = log
+
+    def __str__(self) -> str:
+        lines = self.log.splitlines()
+        if not lines:
+            return self.message
+        tail = lines[-self.LOG_TAIL:]
+        if len(lines) > len(tail):
+            tail.insert(0, f"[... {len(lines) - len(tail)} earlier lines of the log omitted]")
+        return "\n".join([self.message, *tail])
 
 
 @dataclass

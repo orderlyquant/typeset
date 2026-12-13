@@ -128,6 +128,30 @@ def test_cli_render_error_exits_1(engine, tmp_path):
     assert r.stderr.strip()
 
 
+def test_render_error_str_includes_log_tail():
+    log = "\n".join(f"line {i}" for i in range(1, 101))
+    text = str(RenderError("Quarto render failed (exit 1)", log))
+    assert text.startswith("Quarto render failed (exit 1)\n")
+    assert "line 100" in text and "line 61" in text and "line 60\n" not in text  # the last 40 lines
+    assert "60 earlier lines" in text
+    assert RenderError("x", log).message == "x"
+    assert str(RenderError("No log here")) == "No log here"
+
+
+def test_render_error_str_short_log_is_whole():
+    assert str(RenderError("Pandoc failed (exit 64)", "a\nb")) == "Pandoc failed (exit 64)\na\nb"
+
+
+def test_cli_render_error_prints_message_once_then_full_log(engine, tmp_path):
+    src = tmp_path / "bad.md"
+    src.write_text("# x\n\n```{=typst}\n#let broken = (\n```\n", encoding="utf-8")
+    r = _cli(str(src), "--engine", engine)
+    assert r.returncode == 1
+    first, _, rest = r.stderr.partition("\n")
+    assert first.startswith("Error: ") and first.endswith(")")  # "... failed (exit N)", no log on this line
+    assert "unclosed delimiter" in rest
+    assert r.stderr.count("unclosed delimiter") == 1  # the log is not printed twice
+
 def test_keeps_existing_quarto_folders(engine, tmp_path):
     src = copy_sample("features.md", tmp_path)
     for d in ("features_files", ".quarto"):
