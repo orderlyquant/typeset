@@ -43,17 +43,23 @@ sh ~/.typeset/install/install.sh
 python3 -m pip install -r ~/.typeset/requirements.txt typst pypandoc_binary   # render engine; cloud images have no Quarto/Pandoc
 ```
 
-Chat sandboxes that take an uploaded skill: run `python scripts/build-zip.py` to produce `dist/typeset.zip` and upload that. The zip includes only `fonts/` folders that carry an `OFL.txt` (the shipped Source Serif 4); any other font is skipped with a note, so licensed fonts you drop into `fonts/` are never uploaded.
+Chat sandboxes that take an uploaded skill: run `python ~/.typeset/scripts/build-zip.py` to produce `~/.typeset/dist/typeset.zip` and upload that. The zip includes only `fonts/` folders that carry an `OFL.txt` (the shipped Source Serif 4); any other font is skipped with a note, so licensed fonts you drop into `fonts/` are never uploaded.
 
 ## Use
 
+Run these from any folder. New documents are created in the current folder (or `--dir DIR`), and PDFs are written next to the source.
+
 ```sh
-python scripts/new.py "Weekly note"                  # note.md from the concourse template
-python scripts/new.py "Q3 review" --kind qmd         # Quarto report (R; --lang python for Python)
-python scripts/render.py note.md                     # writes note.pdf
-python scripts/render.py note.md --template equity
-python scripts/templates.py                          # list templates
+python ~/.typeset/scripts/new.py "Weekly note"                   # 2026-12-12_weekly-note.md, concourse template
+python ~/.typeset/scripts/new.py "Q3 review" --kind qmd          # Quarto report (R; --lang python for Python)
+python ~/.typeset/scripts/new.py "Weekly note" --dir ~/notes     # create it somewhere else
+python ~/.typeset/scripts/render.py 2026-12-12_weekly-note.md    # writes 2026-12-12_weekly-note.pdf
+python ~/.typeset/scripts/render.py note.md --template equity
+python ~/.typeset/scripts/templates.py                           # list templates
+python ~/.typeset/scripts/doctor.py                              # engines and fonts on this machine
 ```
+
+On Windows PowerShell, write the path as `$HOME\.typeset\scripts\new.py` (PowerShell doesn't expand `~` for `python`). If `python` isn't found on a Mac, use `python3`.
 
 Or just ask the agent: "make a PDF of this", "new report called Q3 review".
 
