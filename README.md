@@ -28,6 +28,8 @@ The installer links the clone into both skill folders and installs Python depend
 
 Python on Windows without admin rights: use the python.org installer, choose "Install for me only" (no admin) and tick "Add python.exe to PATH". The installer skips the Microsoft Store `python` stub and tells you if it finds no working Python.
 
+R charts in `.qmd` reports on macOS: Quarto asks R for SVG charts, and on a Mac R draws SVG through XQuartz. Install it once with `brew install --cask xquartz` (or from xquartz.org) and log out and back in. `doctor.py` warns if R can't draw SVG. Windows and Linux need nothing extra.
+
 Update: `cd ~/.typeset && git pull`.
 
 Check the setup: `python ~/.typeset/scripts/doctor.py`.
@@ -112,6 +114,7 @@ Overrides are tried before the defaults. Fonts placed in `fonts/` are picked up 
 - Characters missing from every font in a chain (rare symbols, emoji) may fall back to another font; render prints a warning naming it. On a machine with no font for that character it shows as a box.
 - Offline sandboxes are not supported in v1 (they need internet for the pip fallback).
 - Writing templates have no page numbers; the report template numbers pages.
+- R charts on a Mac without XQuartz fail with "failed to load cairo DLL". Install XQuartz (see Install), or set `fig-format: png` in the document's front matter to get raster charts instead.
 
 ## Development
 

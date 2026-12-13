@@ -1,4 +1,5 @@
 """Report available engines and, per role, which font from the chain is installed."""
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -38,6 +39,33 @@ def _available_fonts(engines) -> Optional[set]:
     return {line.strip() for line in out.stdout.splitlines() if line.strip()}
 
 
+# Quarto asks R for SVG charts; R draws SVG through cairo, which on macOS needs XQuartz.
+_R_SVG_PROBE = (
+    'r <- tryCatch({f <- tempfile(fileext = ".svg"); grDevices::svg(f); grDevices::dev.off(); "SVG_OK"}, '
+    'error = function(e) paste("SVG_FAIL", conditionMessage(e)), '
+    'warning = function(w) paste("SVG_FAIL", conditionMessage(w))); cat(r)'
+)
+
+
+def r_svg_problem(which=shutil.which, run=subprocess.run, platform=sys.platform) -> Optional[str]:
+    """Return a warning if R is installed but cannot draw SVG charts, else None."""
+    rscript = which("Rscript")
+    if not rscript:
+        return None
+    try:
+        out = run([rscript, "--vanilla", "-e", _R_SVG_PROBE], capture_output=True, text=True,
+                  encoding="utf-8", errors="replace", timeout=60).stdout or ""
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if "SVG_OK" in out:
+        return None
+    if platform == "darwin":
+        return ("R can't draw SVG charts: XQuartz is missing. "
+                "Install it with `brew install --cask xquartz` (or from xquartz.org), then log out and back in.")
+    return ("R can't draw SVG charts (no cairo support). "
+            "Install cairo for R, or set `fig-format: png` in the document's front matter.")
+
+
 def main() -> int:
     configure_streams()
     e = find_engines()
@@ -60,6 +88,10 @@ def main() -> int:
         else:
             found = next((f for f in chain if f in available), "(not found)")
         print(f"  {role + ':':9} {found}")
+    if shutil.which("Rscript"):
+        problem = r_svg_problem()
+        print("R charts (.qmd)")
+        print(f"  svg:      {'ok' if problem is None else 'WARNING: ' + problem}")
     return 0
 
 

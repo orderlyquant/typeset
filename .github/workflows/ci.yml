@@ -76,6 +76,11 @@ jobs:
         with:
           use-public-rspm: true
 
+      # Quarto asks R for SVG charts; on macOS R's svg() device loads cairo from XQuartz.
+      - name: Install XQuartz (macOS)
+        if: runner.os == 'macOS'
+        run: brew install --cask xquartz
+
       - name: Install R packages
         run: Rscript -e "install.packages(c('knitr', 'rmarkdown', 'ggplot2'))"
 
