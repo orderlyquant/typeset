@@ -1,5 +1,4 @@
 """Render a Markdown/Quarto file to PDF through Quarto or Pandoc + Typst."""
-import os
 import re
 import shutil
 import subprocess
@@ -26,11 +25,27 @@ _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 
 class RenderError(RuntimeError):
-    """An engine failed; `log` holds its output."""
+    """An engine failed; `message` says what failed and `log` holds the engine's output.
+
+    str() is the message plus the last LOG_TAIL lines of the log, so a traceback (CI, an agent)
+    shows why the engine failed; the CLI prints `message` and then the whole log instead.
+    """
+
+    LOG_TAIL = 40
 
     def __init__(self, message: str, log: str = ""):
         super().__init__(message)
+        self.message = message
         self.log = log
+
+    def __str__(self) -> str:
+        lines = self.log.splitlines()
+        if not lines:
+            return self.message
+        tail = lines[-self.LOG_TAIL:]
+        if len(lines) > len(tail):
+            tail.insert(0, f"[... {len(lines) - len(tail)} earlier lines of the log omitted]")
+        return "\n".join([self.message, *tail])
 
 
 @dataclass
@@ -80,17 +95,18 @@ def _render_pandoc(src: Path, s: Staging, engines: Engines, keep_typ: bool) -> N
     )
     typ = s.dir / f"{src.stem}.typ"
 
-    def pandoc(out: Path, extra_filters: List[Path], env: Optional[dict] = None) -> None:
-        filters = [a for f in PRE_AST_FILTERS + FILTERS + extra_filters for a in ("--lua-filter", str(f))]
+    def pandoc(out: Path, extra_args: List[str]) -> None:
+        filters = [a for f in PRE_AST_FILTERS + FILTERS for a in ("--lua-filter", str(f))]
         _run(engines.pandoc + [str(src), "-t", "typst", "--template", str(tpl),
-                               "--metadata-file", str(s.meta_file), *filters, "-o", str(out)],
-             "Pandoc", env=env)
+                               "--metadata-file", str(s.meta_file), *filters, *extra_args, "-o", str(out)],
+             "Pandoc")
 
     # The .typ is compiled from the staging folder with --root at the filesystem anchor,
     # so the image filter turns relative image paths into root-relative ones.
     root = Path(src.anchor)
     doc_dir = "/" + src.parent.relative_to(root).as_posix()
-    pandoc(typ, [IMAGE_PATHS_FILTER], {**os.environ, "TYPESET_DOC_DIR": doc_dir})
+    # Passed as metadata, not an environment variable, so non-ASCII folders survive on Windows.
+    pandoc(typ, ["-M", f"typeset-doc-dir={doc_dir}", "--lua-filter", str(IMAGE_PATHS_FILTER)])
     pdf = src.with_suffix(".pdf")
     if engines.typst_cli:
         _run([engines.typst_cli, "compile", "--root", str(root), "--font-path", str(FONT_DIR), str(typ), str(pdf)],

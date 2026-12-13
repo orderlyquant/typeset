@@ -1,3 +1,4 @@
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -30,7 +31,7 @@ def typst(md, filt):
     res = subprocess.run(
         [*PANDOC, "-f", "markdown", "-t", "typst",
          "--lua-filter", str(FILTERS / f"{filt}.lua")],
-        input=md, capture_output=True, text=True, check=True,
+        input=md, capture_output=True, text=True, encoding="utf-8", check=True,
     )
     return res.stdout
 
@@ -59,3 +60,27 @@ def test_landscape_div():
 def test_wikilink_plain_and_alias():
     out = typst("See [[Note One]] and [[Target|the alias]].\n", "wikilinks")
     assert "Note One" in out and "the alias" in out and "[[" not in out and "Target" not in out
+
+
+def _image_paths(md, *args, env=None):
+    res = subprocess.run(
+        [*PANDOC, "-f", "markdown", "-t", "typst", *args,
+         "--lua-filter", str(FILTERS.parent / "pandoc-image-paths.lua")],
+        input=md, capture_output=True, text=True, encoding="utf-8", check=True, env=env,
+    )
+    return res.stdout
+
+
+def test_image_paths_read_doc_dir_from_metadata():
+    # Metadata, not an environment variable: Lua's os.getenv returns the ANSI code page on Windows,
+    # which mangles a folder such as "Ávila retreat".
+    env = {k: v for k, v in os.environ.items() if k != "TYPESET_DOC_DIR"}
+    out = _image_paths("![](dot.png) ![](sub\\x.png) ![](/abs.png) ![](https://e.x/y.png)\n",
+                       "-M", "typeset-doc-dir=/Users/me/Ávila retreat/", env=env)
+    assert 'image("/Users/me/Ávila retreat/dot.png"' in out
+    assert 'image("/Users/me/Ávila retreat/sub/x.png"' in out
+    assert 'image("/abs.png"' in out and "https://e.x/y.png" in out
+
+
+def test_image_paths_without_doc_dir_leave_images_alone():
+    assert 'image("dot.png"' in _image_paths("![](dot.png)\n")

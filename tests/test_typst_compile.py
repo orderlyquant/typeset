@@ -67,7 +67,7 @@ def _cli_compiler(exe):
     def compile_(doc, out):
         result = subprocess.run(
             [exe, "compile", "--font-path", str(FONT_DIR), str(doc), str(out)],
-            capture_output=True, text=True,
+            capture_output=True, text=True, encoding="utf-8",
         )
         assert result.returncode == 0, result.stderr
     return compile_

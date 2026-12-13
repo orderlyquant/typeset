@@ -17,6 +17,11 @@ SHOW_WRAPPER = REPO_ROOT / "wrappers" / "typst-show.typ"
 _FRONT = re.compile(r"\A---[ \t]*\r?\n(.*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|\Z)", re.DOTALL)
 
 
+def _relpath(path, start) -> str:
+    """os.path.relpath; raises ValueError when path and start are on different Windows drives."""
+    return os.path.relpath(path, start)
+
+
 def options_to_typst(options: dict) -> str:
     """Format options as a Typst dictionary of string values."""
     if not options:
@@ -61,7 +66,7 @@ def stage(src: Path, template: Template, fonts: Dict[str, List[str]], options: d
     doc_dir = src.parent
     tmp = Path(tempfile.mkdtemp())
     try:
-        os.path.relpath(tmp, doc_dir)
+        _relpath(tmp, doc_dir)
     except ValueError:
         shutil.rmtree(tmp, ignore_errors=True)
         tmp = doc_dir / ".typeset-tmp"
@@ -78,8 +83,28 @@ def stage(src: Path, template: Template, fonts: Dict[str, List[str]], options: d
         }
         meta_file.write_text(yaml.safe_dump(meta, allow_unicode=True), encoding="utf-8")
 
+        copies: Dict[Path, Path] = {}
+
         def rel_from_doc(p: Path) -> str:
-            return os.path.relpath(p, doc_dir).replace("\\", "/")
+            """p relative to the document folder, as Quarto requires for partials and filters.
+
+            A path on another drive (the skill on C:, the note on a network drive or OneDrive) has no
+            relative form, so it is copied into the staging folder, which can always be reached.
+            """
+            p = Path(p)
+            try:
+                return _relpath(p, doc_dir).replace("\\", "/")
+            except ValueError:
+                pass
+            if p not in copies:
+                dest = tmp / "res" / str(len(copies)) / p.name
+                dest.parent.mkdir(parents=True, exist_ok=True)  # .typeset-tmp may survive a crash
+                if p.is_dir():
+                    shutil.copytree(p, dest, dirs_exist_ok=True)
+                else:
+                    shutil.copyfile(p, dest)
+                copies[p] = dest
+            return _relpath(copies[p], doc_dir).replace("\\", "/")
 
         yield Staging(tmp, template_partial, show_partial, meta_file, rel_from_doc)
     finally:

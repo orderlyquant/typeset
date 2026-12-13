@@ -27,6 +27,34 @@ def test_stage_cross_drive_fallback(tmp_path, monkeypatch):
     assert not (tmp_path / ".typeset-tmp").exists()
 
 
+def test_rel_from_doc_copies_what_is_on_another_drive(tmp_path, monkeypatch):
+    """A file or folder with no relative path from the document (another drive) is copied into staging."""
+    import os
+    docs, other = tmp_path / "docs", tmp_path / "other"
+    docs.mkdir(); (other / "fonts").mkdir(parents=True)
+    (other / "f.lua").write_text("-- é", encoding="utf-8")
+    (other / "fonts" / "a.otf").write_bytes(b"font")
+    src = docs / "d.md"; src.write_text("# x", encoding="utf-8")
+    real = os.path.relpath
+
+    def relpath(path, start):
+        if other in Path(path).parents:
+            raise ValueError("path is on mount 'D:', start on mount 'C:'")
+        return real(path, start)
+
+    monkeypatch.setattr("typeset.stage._relpath", relpath)
+    with stage(src, get_template("concourse"), load_fonts_config(), {}) as s:
+        rel = s.rel_from_doc(other / "f.lua")
+        assert not Path(rel).is_absolute() and "\\" not in rel
+        assert (docs / rel).read_text(encoding="utf-8") == "-- é"
+        assert s.rel_from_doc(other / "f.lua") == rel  # copied once
+        fonts = s.rel_from_doc(other / "fonts")
+        assert (docs / fonts / "a.otf").read_bytes() == b"font"
+        assert s.dir.resolve() in (docs / rel).resolve().parents
+        d = s.dir
+    assert not d.exists()
+
+
 def test_stage_files_and_relative_paths(tmp_path):
     src = tmp_path / "d.md"; src.write_text("# x")
     t = get_template("concourse")
@@ -70,7 +98,8 @@ def _pandocs():
     if shutil.which("pandoc"):
         found.append(("system", [shutil.which("pandoc")]))
     if shutil.which("quarto"):
-        probe = subprocess.run(["quarto", "pandoc", "--version"], capture_output=True, text=True)
+        probe = subprocess.run(["quarto", "pandoc", "--version"], capture_output=True, text=True,
+                               encoding="utf-8")
         if probe.returncode == 0:
             found.append(("quarto", ["quarto", "pandoc"]))
     return found
@@ -97,7 +126,7 @@ def test_show_partial_renders_in_each_pandoc(tmp_path, fonts, options):
             out = subprocess.run(
                 argv + [str(src), "-t", "typst", "--template", str(tpl),
                         "--metadata-file", str(s.meta_file), "-V", "title=T"],
-                capture_output=True, text=True, check=True).stdout
+                capture_output=True, text=True, encoding="utf-8", check=True).stdout
             assert "#show: typeset-doc.with(" in out
             assert "title: [T]" in out
             assert f"fonts: {fonts_to_typst(fonts)}," in out
@@ -116,7 +145,8 @@ def test_special_chars_compile(tmp_path):
         tpl.write_text(s.show_partial.read_text(encoding="utf-8") + "\n$body$\n", encoding="utf-8")
         out = subprocess.run(
             pandoc_argv + [str(src), "-t", "typst", "--template", str(tpl), "--metadata-file", str(s.meta_file)],
-            capture_output=True, text=True, check=True).stdout
+            capture_output=True, text=True, encoding="utf-8", check=True).stdout
     (tmp_path / "o.typ").write_text(bundle_template(get_template("concourse")) + "\n" + out, encoding="utf-8")
-    r = subprocess.run(["typst", "compile", str(tmp_path / "o.typ"), str(tmp_path / "o.pdf")], capture_output=True, text=True)
+    r = subprocess.run(["typst", "compile", str(tmp_path / "o.typ"), str(tmp_path / "o.pdf")],
+                       capture_output=True, text=True, encoding="utf-8")
     assert r.returncode == 0, r.stderr
