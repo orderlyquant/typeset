@@ -100,7 +100,7 @@ def test_unlisted_matching():
 
 def _cli(*args):
     return subprocess.run([sys.executable, str(REPO_ROOT / "scripts" / "render.py"), *args],
-                          capture_output=True, text=True)
+                          capture_output=True, text=True, encoding="utf-8")
 
 
 def test_cli_prints_pdf_path(engine, tmp_path):
@@ -172,7 +172,7 @@ def test_kept_typ_compiles_from_its_own_folder(engine, tmp_path):
     out = tmp_path / "again.pdf"
     # Default root = the .typ's folder, as when a user opens the kept file.
     r = subprocess.run(["typst", "compile", "--font-path", str(REPO_ROOT / "fonts"), "features.typ", out.name],
-                       cwd=tmp_path, capture_output=True, text=True)
+                       cwd=tmp_path, capture_output=True, text=True, encoding="utf-8")
     assert r.returncode == 0, r.stderr
     assert out.stat().st_size > 0
 

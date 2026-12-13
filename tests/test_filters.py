@@ -30,7 +30,7 @@ def typst(md, filt):
     res = subprocess.run(
         [*PANDOC, "-f", "markdown", "-t", "typst",
          "--lua-filter", str(FILTERS / f"{filt}.lua")],
-        input=md, capture_output=True, text=True, check=True,
+        input=md, capture_output=True, text=True, encoding="utf-8", check=True,
     )
     return res.stdout
 

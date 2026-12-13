@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parent.parent
 def test_zip_layout(tmp_path):
     out = tmp_path / "typeset.zip"
     r = subprocess.run([sys.executable, str(ROOT / "scripts" / "build-zip.py"), "--out", str(out)],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, encoding="utf-8")
     assert r.returncode == 0, r.stderr
     assert out.exists()
     names = zipfile.ZipFile(out).namelist()
@@ -63,6 +63,6 @@ def test_zip_excludes_fonts_without_license(tmp_path, capsys):
 def test_zip_cli_prints_skipped_font_note(tmp_path):
     root = _fake_root(tmp_path)
     r = subprocess.run([sys.executable, str(ROOT / "scripts" / "build-zip.py"), "--out", str(tmp_path / "o.zip"),
-                        "--root", str(root)], capture_output=True, text=True)
+                        "--root", str(root)], capture_output=True, text=True, encoding="utf-8")
     assert r.returncode == 0, r.stderr
     assert "skipping fonts/licensed" in r.stderr
