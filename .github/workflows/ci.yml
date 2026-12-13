@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test (${{ matrix.os }}, py${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python-version: ["3.12"]
+        include:
+          # the spec floor (macOS CLT ships 3.9)
+          - os: ubuntu-latest
+            python-version: "3.9"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install Python dependencies
+        run: python -m pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Set up Quarto (bundles typst 0.13)
+        uses: quarto-dev/quarto-actions/setup@v2
+        with:
+          version: 1.8.26
+
+      - name: Set up typst CLI
+        uses: typst-community/setup-typst@v4
+        with:
+          typst-version: "~0.14"
+
+      - name: Install a font covering U+1F701 (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          # Symbola and Noto Sans Symbols 2 both cover the Alchemical Symbols block
+          sudo apt-get install -y fonts-noto-core
+          sudo apt-get install -y fonts-symbola || echo "fonts-symbola unavailable"
+          fc-cache -f
+          fc-list ':charset=1f701' family
+
+      - name: Set up R
+        uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - name: Install R packages
+        run: Rscript -e "install.packages(c('knitr', 'rmarkdown', 'ggplot2'))"
+
+      - name: Show tool versions
+        run: |
+          quarto --version
+          typst --version
+          python -m pip show typst pypandoc_binary
+          Rscript -e "cat(R.version.string, '\n')"
+
+      - name: Run tests
+        run: python -m pytest -v -rs

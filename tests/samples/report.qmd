@@ -1,0 +1,35 @@
+---
+title: Quarterly Report
+author: Test Author
+date: 2026-12-12
+---
+
+## Returns
+
+```{r}
+#| echo: false
+knitr::kable(
+  data.frame(
+    Fund = c("Alpha", "Beta", "Gamma"),
+    Return = c(12.34, -3.21, 7.89),
+    Assets = c(1234.5, 987.6, 4321.0)
+  ),
+  align = c("l", "r", "r")
+)
+```
+
+```{r}
+#| label: fig-returns
+#| fig-cap: "Return by fund."
+#| echo: false
+library(ggplot2)
+ggplot(data.frame(fund = c("Alpha", "Beta", "Gamma"), ret = c(12.34, -3.21, 7.89)), aes(fund, ret)) +
+  geom_col() +
+  labs(x = NULL, y = "Return (%)")
+```
+
+The variance of a portfolio is
+
+$$
+\sigma_p^2 = \sum_i \sum_j w_i w_j \sigma_{ij}
+$$

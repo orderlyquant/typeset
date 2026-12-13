@@ -1,0 +1,5 @@
+name: equity
+family: writing
+description: Concourse body with quotes in Equity Text B
+fonts:
+  quote: ["Equity Text B", "Source Serif 4", "Libertinus Serif"]
