@@ -1,5 +1,4 @@
 """Render a Markdown/Quarto file to PDF through Quarto or Pandoc + Typst."""
-import os
 import re
 import shutil
 import subprocess
@@ -80,17 +79,18 @@ def _render_pandoc(src: Path, s: Staging, engines: Engines, keep_typ: bool) -> N
     )
     typ = s.dir / f"{src.stem}.typ"
 
-    def pandoc(out: Path, extra_filters: List[Path], env: Optional[dict] = None) -> None:
-        filters = [a for f in PRE_AST_FILTERS + FILTERS + extra_filters for a in ("--lua-filter", str(f))]
+    def pandoc(out: Path, extra_args: List[str]) -> None:
+        filters = [a for f in PRE_AST_FILTERS + FILTERS for a in ("--lua-filter", str(f))]
         _run(engines.pandoc + [str(src), "-t", "typst", "--template", str(tpl),
-                               "--metadata-file", str(s.meta_file), *filters, "-o", str(out)],
-             "Pandoc", env=env)
+                               "--metadata-file", str(s.meta_file), *filters, *extra_args, "-o", str(out)],
+             "Pandoc")
 
     # The .typ is compiled from the staging folder with --root at the filesystem anchor,
     # so the image filter turns relative image paths into root-relative ones.
     root = Path(src.anchor)
     doc_dir = "/" + src.parent.relative_to(root).as_posix()
-    pandoc(typ, [IMAGE_PATHS_FILTER], {**os.environ, "TYPESET_DOC_DIR": doc_dir})
+    # Passed as metadata, not an environment variable, so non-ASCII folders survive on Windows.
+    pandoc(typ, ["-M", f"typeset-doc-dir={doc_dir}", "--lua-filter", str(IMAGE_PATHS_FILTER)])
     pdf = src.with_suffix(".pdf")
     if engines.typst_cli:
         _run([engines.typst_cli, "compile", "--root", str(root), "--font-path", str(FONT_DIR), str(typ), str(pdf)],
