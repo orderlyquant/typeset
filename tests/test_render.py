@@ -2,6 +2,7 @@ import os
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -204,3 +205,38 @@ def test_source_serif_is_embedded_without_concourse(engine, tmp_path):
     r = render(copy_sample("features.md", tmp_path), engine=engine)
     fonts = embedded_fonts(r.pdf)
     assert any(f.startswith("SourceSerif4") for f in fonts), fonts
+
+
+def _fake_drives(monkeypatch, doc_dir: Path, doc_drive: str):
+    """Make typeset.stage._relpath behave like ntpath across drives: the skill checkout is on D:,
+    `doc_dir` on `doc_drive`, everything else (the system temp folder) on C:."""
+    real = os.path.relpath
+    repo, docs = REPO_ROOT.resolve(), doc_dir.resolve()
+
+    def drive(p) -> str:
+        p = Path(p).resolve()
+        if p == repo or repo in p.parents:
+            return "D:"
+        if p == docs or docs in p.parents:
+            return doc_drive
+        return "C:"
+
+    def relpath(path, start):
+        if drive(path) != drive(start):
+            raise ValueError(f"path is on mount '{drive(path)}', start on mount '{drive(start)}'")
+        return real(path, start)
+
+    monkeypatch.setattr("typeset.stage._relpath", relpath)
+
+
+@pytest.mark.parametrize("doc_drive", ["C:", "H:"])  # docs beside the temp folder, or on their own drive
+def test_quarto_renders_when_skill_is_on_another_drive(tmp_path, monkeypatch, doc_drive):
+    if not find_engines().quarto:
+        pytest.skip("Quarto 1.8+ not available")
+    d = tmp_path / "notes"
+    src = copy_sample("features.md", d)
+    _fake_drives(monkeypatch, d, doc_drive)
+    r = render(src, engine="quarto")
+    assert r.pdf == src.with_suffix(".pdf") and r.pdf.stat().st_size > 0
+    assert r.warnings == []  # the bundled fonts were found through the copied font folder
+    assert sorted(p.name for p in d.iterdir()) == ["dot.png", "features.md", "features.pdf"]

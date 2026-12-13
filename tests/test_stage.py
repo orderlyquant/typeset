@@ -27,6 +27,34 @@ def test_stage_cross_drive_fallback(tmp_path, monkeypatch):
     assert not (tmp_path / ".typeset-tmp").exists()
 
 
+def test_rel_from_doc_copies_what_is_on_another_drive(tmp_path, monkeypatch):
+    """A file or folder with no relative path from the document (another drive) is copied into staging."""
+    import os
+    docs, other = tmp_path / "docs", tmp_path / "other"
+    docs.mkdir(); (other / "fonts").mkdir(parents=True)
+    (other / "f.lua").write_text("-- é", encoding="utf-8")
+    (other / "fonts" / "a.otf").write_bytes(b"font")
+    src = docs / "d.md"; src.write_text("# x", encoding="utf-8")
+    real = os.path.relpath
+
+    def relpath(path, start):
+        if other in Path(path).parents:
+            raise ValueError("path is on mount 'D:', start on mount 'C:'")
+        return real(path, start)
+
+    monkeypatch.setattr("typeset.stage._relpath", relpath)
+    with stage(src, get_template("concourse"), load_fonts_config(), {}) as s:
+        rel = s.rel_from_doc(other / "f.lua")
+        assert not Path(rel).is_absolute() and "\\" not in rel
+        assert (docs / rel).read_text(encoding="utf-8") == "-- é"
+        assert s.rel_from_doc(other / "f.lua") == rel  # copied once
+        fonts = s.rel_from_doc(other / "fonts")
+        assert (docs / fonts / "a.otf").read_bytes() == b"font"
+        assert s.dir.resolve() in (docs / rel).resolve().parents
+        d = s.dir
+    assert not d.exists()
+
+
 def test_stage_files_and_relative_paths(tmp_path):
     src = tmp_path / "d.md"; src.write_text("# x")
     t = get_template("concourse")
