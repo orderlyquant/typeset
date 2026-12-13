@@ -28,6 +28,8 @@ The installer links the clone into both skill folders and installs Python depend
 
 Python on Windows without admin rights: use the python.org installer, choose "Install for me only" (no admin) and tick "Add python.exe to PATH". The installer skips the Microsoft Store `python` stub and tells you if it finds no working Python.
 
+R charts in `.qmd` reports on macOS: Quarto asks R for SVG charts, and on a Mac R draws SVG through XQuartz. Install it once with `brew install --cask xquartz` (or from xquartz.org) and log out and back in. `doctor.py` warns if R can't draw SVG. Windows and Linux need nothing extra.
+
 Update: `cd ~/.typeset && git pull`.
 
 Check the setup: `python ~/.typeset/scripts/doctor.py`.
@@ -43,17 +45,23 @@ sh ~/.typeset/install/install.sh
 python3 -m pip install -r ~/.typeset/requirements.txt typst pypandoc_binary   # render engine; cloud images have no Quarto/Pandoc
 ```
 
-Chat sandboxes that take an uploaded skill: run `python scripts/build-zip.py` to produce `dist/typeset.zip` and upload that. The zip includes only `fonts/` folders that carry an `OFL.txt` (the shipped Source Serif 4); any other font is skipped with a note, so licensed fonts you drop into `fonts/` are never uploaded.
+Chat sandboxes that take an uploaded skill: run `python ~/.typeset/scripts/build-zip.py` to produce `~/.typeset/dist/typeset.zip` and upload that. The zip includes only `fonts/` folders that carry an `OFL.txt` (the shipped Source Serif 4); any other font is skipped with a note, so licensed fonts you drop into `fonts/` are never uploaded.
 
 ## Use
 
+Run these from any folder. New documents are created in the current folder (or `--dir DIR`), and PDFs are written next to the source.
+
 ```sh
-python scripts/new.py "Weekly note"                  # note.md from the concourse template
-python scripts/new.py "Q3 review" --kind qmd         # Quarto report (R; --lang python for Python)
-python scripts/render.py note.md                     # writes note.pdf
-python scripts/render.py note.md --template equity
-python scripts/templates.py                          # list templates
+python ~/.typeset/scripts/new.py "Weekly note"                   # 2026-12-12_weekly-note.md, concourse template
+python ~/.typeset/scripts/new.py "Q3 review" --kind qmd          # Quarto report (R; --lang python for Python)
+python ~/.typeset/scripts/new.py "Weekly note" --dir ~/notes     # create it somewhere else
+python ~/.typeset/scripts/render.py 2026-12-12_weekly-note.md    # writes 2026-12-12_weekly-note.pdf
+python ~/.typeset/scripts/render.py note.md --template equity
+python ~/.typeset/scripts/templates.py                           # list templates
+python ~/.typeset/scripts/doctor.py                              # engines and fonts on this machine
 ```
+
+On Windows PowerShell, write the path as `$HOME\.typeset\scripts\new.py` (PowerShell doesn't expand `~` for `python`). If `python` isn't found on a Mac, use `python3`.
 
 Or just ask the agent: "make a PDF of this", "new report called Q3 review".
 
@@ -106,6 +114,7 @@ Overrides are tried before the defaults. Fonts placed in `fonts/` are picked up 
 - Characters missing from every font in a chain (rare symbols, emoji) may fall back to another font; render prints a warning naming it. On a machine with no font for that character it shows as a box.
 - Offline sandboxes are not supported in v1 (they need internet for the pip fallback).
 - Writing templates have no page numbers; the report template numbers pages.
+- R charts on a Mac without XQuartz fail with "failed to load cairo DLL". Install XQuartz (see Install), or set `fig-format: png` in the document's front matter to get raster charts instead.
 
 ## Development
 

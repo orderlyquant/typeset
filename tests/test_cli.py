@@ -32,3 +32,41 @@ def test_cli_survives_legacy_console_codepage(engine, tmp_path):
                        env=env, capture_output=True)
     assert r.returncode == 0, r.stderr
     assert "\u7b14\u8bb0.pdf".encode("utf-8") in r.stdout
+
+
+class _Proc:
+    def __init__(self, stdout):
+        self.stdout = stdout
+        self.returncode = 0
+
+
+def _probe(stdout, platform):
+    import doctor
+    return doctor.r_svg_problem(which=lambda name: "/usr/bin/Rscript",
+                                run=lambda *a, **k: _Proc(stdout), platform=platform)
+
+
+def test_r_svg_ok_is_silent():
+    assert _probe("SVG_OK", "darwin") is None
+
+
+def test_r_svg_failure_on_mac_points_to_xquartz():
+    msg = _probe("SVG_FAIL failed to load cairo DLL", "darwin")
+    assert msg and "XQuartz" in msg and "brew install --cask xquartz" in msg
+
+
+def test_r_svg_failure_elsewhere_has_no_mac_hint():
+    msg = _probe("SVG_FAIL", "linux")
+    assert msg and "xquartz" not in msg.lower() and "fig-format: png" in msg
+
+
+def test_r_svg_skipped_without_r():
+    import doctor
+    assert doctor.r_svg_problem(which=lambda name: None) is None
+
+
+def test_doctor_reports_r_charts_when_r_present():
+    import shutil
+    out = run_cli("doctor.py")
+    if shutil.which("Rscript"):
+        assert "R charts" in out

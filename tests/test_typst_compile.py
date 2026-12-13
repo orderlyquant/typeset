@@ -1,5 +1,4 @@
 """Compile every template with every available Typst compiler (0.13 via Quarto, 0.14+ system/pip)."""
-import platform
 import shutil
 import subprocess
 from pathlib import Path
@@ -49,24 +48,28 @@ $ sum_(i=1)^n i = (n(n+1))/2 $
 
 
 def _quarto_typst():
+    """argv prefix for Quarto's bundled Typst (0.13), or None.
+
+    Ask Quarto itself (`quarto typst ...`) rather than guessing its install layout, which
+    differs between macOS/Linux (bin/tools/<arch>/typst) and Windows.
+    """
     quarto = shutil.which("quarto")
     if not quarto:
         return None
-    bin_dir = Path(quarto).resolve().parent
-    exe = "typst.exe" if platform.system() == "Windows" else "typst"
-    machine = platform.machine().lower()
-    preferred = "aarch64" if machine in ("arm64", "aarch64") else "x86_64"
-    for arch in (preferred, "aarch64", "x86_64"):
-        candidate = bin_dir / "tools" / arch / exe
-        if candidate.is_file():
-            return str(candidate)
-    return None
+    try:
+        probe = subprocess.run([quarto, "typst", "--version"], capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", timeout=120)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    # Quarto prints the passthrough version on stderr
+    seen = (probe.stdout or "") + (probe.stderr or "")
+    return [quarto, "typst"] if probe.returncode == 0 and "typst" in seen else None
 
 
-def _cli_compiler(exe):
+def _cli_compiler(argv):
     def compile_(doc, out):
         result = subprocess.run(
-            [exe, "compile", "--font-path", str(FONT_DIR), str(doc), str(out)],
+            [*argv, "compile", "--font-path", str(FONT_DIR), str(doc), str(out)],
             capture_output=True, text=True, encoding="utf-8",
         )
         assert result.returncode == 0, result.stderr
@@ -76,10 +79,10 @@ def _cli_compiler(exe):
 def _get_compiler(kind):
     if kind == "system":
         exe = shutil.which("typst")
-        return _cli_compiler(exe) if exe else None
+        return _cli_compiler([exe]) if exe else None
     if kind == "quarto":
-        exe = _quarto_typst()
-        return _cli_compiler(exe) if exe else None
+        argv = _quarto_typst()
+        return _cli_compiler(argv) if argv else None
     try:
         import typst
     except ImportError:
