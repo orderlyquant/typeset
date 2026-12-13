@@ -1,5 +1,6 @@
 import base64
 import functools
+import os
 import re
 import shutil
 import subprocess
@@ -80,13 +81,26 @@ def engine(request):
     return request.param
 
 
+def _quarto_rscript():
+    """The Rscript Quarto's knitr engine runs: QUARTO_R (an R bin folder or Rscript itself), else PATH."""
+    explicit = os.environ.get("QUARTO_R")
+    if explicit:
+        p = Path(explicit)
+        if p.is_dir():
+            p = p / ("Rscript.exe" if sys.platform == "win32" else "Rscript")
+        return str(p) if p.is_file() else None
+    return shutil.which("Rscript")
+
+
 @functools.lru_cache(maxsize=None)
 def _has_r_packages() -> bool:
-    rscript = shutil.which("Rscript")
+    rscript = _quarto_rscript()
     if not rscript:
         return False
     try:
-        proc = subprocess.run([rscript, "-e", "library(knitr); library(ggplot2)"], capture_output=True, timeout=60)
+        # Quarto's knitr engine needs rmarkdown as well as knitr; report.qmd also uses ggplot2.
+        proc = subprocess.run([rscript, "-e", "library(knitr); library(rmarkdown); library(ggplot2)"],
+                              capture_output=True, timeout=60)
     except (OSError, subprocess.TimeoutExpired):
         return False
     return proc.returncode == 0
@@ -99,7 +113,7 @@ needs_both_engines = pytest.mark.skipif(
 )
 needs_quarto_and_r = pytest.mark.skipif(
     not _E.quarto or not _has_r_packages(),  # R is probed only when Quarto exists
-    reason="needs Quarto plus R with knitr and ggplot2",
+    reason="needs Quarto plus R with knitr, rmarkdown and ggplot2",
 )
 
 
