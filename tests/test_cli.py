@@ -70,3 +70,18 @@ def test_doctor_reports_r_charts_when_r_present():
     out = run_cli("doctor.py")
     if shutil.which("Rscript"):
         assert "R charts" in out
+
+
+def test_available_fonts_reads_quartos_stderr(monkeypatch):
+    """`quarto typst fonts` prints the family list on stderr, not stdout."""
+    import doctor
+    from typeset.engines import Engines
+
+    class Out:
+        returncode = 0
+        stdout = ""
+        stderr = "Source Serif 4\nDejaVu Sans Mono\n"
+
+    monkeypatch.setattr(doctor.subprocess, "run", lambda *a, **k: Out())
+    e = Engines("/fake/quarto", None, None, False)
+    assert doctor._available_fonts(e) == {"Source Serif 4", "DejaVu Sans Mono"}

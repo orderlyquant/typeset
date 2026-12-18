@@ -6,6 +6,8 @@ Render Markdown and Quarto (`.md` / `.qmd`) to well-set PDFs with Typst. One rep
 
 Needs Git, Python 3, and Quarto or Pandoc (Typst is bundled via the `typst` Python package if no CLI is installed).
 
+Quarto doesn't have to be on your PATH. typeset also finds the copy bundled with Positron or RStudio, and a standard Quarto install, on its own. If yours lives somewhere else, set `QUARTO_PATH` to the `quarto` executable (PowerShell: `$env:QUARTO_PATH = "C:\path\to\quarto.exe"`). Quarto brings its own Typst, so you don't need a separate Typst install. `doctor.py` shows what it found.
+
 macOS / Linux:
 
 ```sh

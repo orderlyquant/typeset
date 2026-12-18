@@ -36,7 +36,9 @@ def _available_fonts(engines) -> Optional[set]:
         return None
     if out.returncode != 0:
         return None
-    return {line.strip() for line in out.stdout.splitlines() if line.strip()}
+    # `quarto typst fonts` writes the list to stderr; the standalone typst CLI uses stdout
+    text = (out.stdout or "") + "\n" + (out.stderr or "")
+    return {line.strip() for line in text.splitlines() if line.strip()}
 
 
 # Quarto asks R for SVG charts; R draws SVG through cairo, which on macOS needs XQuartz.
@@ -78,7 +80,13 @@ def main() -> int:
         quarto = "(not found)"
     print(f"  quarto:     {quarto}")
     print(f"  pandoc:     {' '.join(e.pandoc) + ' (' + _version(e.pandoc) + ')' if e.pandoc else '(not found)'}")
-    print(f"  typst CLI:  {e.typst_cli + ' (' + _version([e.typst_cli]) + ')' if e.typst_cli else '(not found)'}")
+    if e.typst_cli:
+        typst_cli = f"{e.typst_cli} ({_version([e.typst_cli])})"
+    elif e.quarto:
+        typst_cli = "(not found; not needed, Quarto brings its own Typst)"
+    else:
+        typst_cli = "(not found)"
+    print(f"  typst CLI:  {typst_cli}")
     print(f"  typst (py): {'available' if e.typst_py else '(not found)'}")
     print("Fonts (first available in each role's chain)")
     available = _available_fonts(e)
