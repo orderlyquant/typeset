@@ -57,3 +57,69 @@ def test_old_quarto_is_reported(monkeypatch):
     monkeypatch.setattr(engines, "_quarto_version", lambda p: "1.8.26")
     e = engines.find_engines()
     assert e.quarto == "/fake/quarto" and e.quarto_old is None
+
+
+def _no_path(monkeypatch):
+    from typeset import engines
+    monkeypatch.setattr(engines.shutil, "which", lambda n: None)
+    monkeypatch.delenv("QUARTO_PATH", raising=False)
+    return engines
+
+
+def test_quarto_path_env_var_is_used(monkeypatch, tmp_path):
+    engines = _no_path(monkeypatch)
+    fake = tmp_path / "quarto"
+    fake.write_text("")
+    monkeypatch.setenv("QUARTO_PATH", str(fake))
+    monkeypatch.setattr(engines, "_known_quarto_locations", lambda: [])
+    monkeypatch.setattr(engines, "_quarto_version", lambda p: "1.8.26")
+    assert engines.find_engines().quarto == str(fake)
+
+
+def test_quarto_found_in_a_known_install_location(monkeypatch, tmp_path):
+    engines = _no_path(monkeypatch)
+    fake = tmp_path / "Positron" / "quarto" / "bin" / "quarto"
+    fake.parent.mkdir(parents=True)
+    fake.write_text("")
+    monkeypatch.setattr(engines, "_known_quarto_locations", lambda: [tmp_path / "missing", fake])
+    monkeypatch.setattr(engines, "_quarto_version", lambda p: "1.11.9")
+    assert engines.find_engines().quarto == str(fake)
+
+
+def test_path_quarto_wins_over_known_locations(monkeypatch, tmp_path):
+    engines = _no_path(monkeypatch)
+    fake = tmp_path / "quarto"
+    fake.write_text("")
+    monkeypatch.setattr(engines.shutil, "which", lambda n: "/on/path/quarto" if n == "quarto" else None)
+    monkeypatch.setattr(engines, "_known_quarto_locations", lambda: [fake])
+    monkeypatch.setattr(engines, "_quarto_version", lambda p: "1.8.26")
+    assert engines.find_engines().quarto == "/on/path/quarto"
+
+
+def test_old_path_quarto_falls_through_to_a_newer_bundled_one(monkeypatch, tmp_path):
+    engines = _no_path(monkeypatch)
+    fake = tmp_path / "quarto"
+    fake.write_text("")
+    monkeypatch.setattr(engines.shutil, "which", lambda n: "/on/path/quarto" if n == "quarto" else None)
+    monkeypatch.setattr(engines, "_known_quarto_locations", lambda: [fake])
+    monkeypatch.setattr(engines, "_quarto_version", lambda p: "1.5.57" if p == "/on/path/quarto" else "1.11.9")
+    e = engines.find_engines()
+    assert e.quarto == str(fake) and e.quarto_old is None
+
+
+def test_only_old_quarto_anywhere_is_reported(monkeypatch, tmp_path):
+    engines = _no_path(monkeypatch)
+    fake = tmp_path / "quarto"
+    fake.write_text("")
+    monkeypatch.setattr(engines, "_known_quarto_locations", lambda: [fake])
+    monkeypatch.setattr(engines, "_quarto_version", lambda p: "1.4.0")
+    e = engines.find_engines()
+    assert e.quarto is None and e.quarto_old == "1.4.0"
+
+
+def test_known_locations_cover_positron_on_every_os(monkeypatch):
+    from typeset import engines
+    monkeypatch.setenv("LOCALAPPDATA", r"C:\Users\b\AppData\Local")
+    monkeypatch.setenv("ProgramFiles", r"C:\Program Files")
+    text = " ".join(str(p).replace("\\", "/") for p in engines._known_quarto_locations())
+    assert "Positron" in text and "quarto" in text.lower()

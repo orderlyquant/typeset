@@ -1,4 +1,5 @@
 """Discover rendering engines (Quarto, Pandoc, Typst) and pick one."""
+import os
 import re
 import shutil
 import subprocess
@@ -58,13 +59,69 @@ def _find_pandoc(quarto: Optional[str]) -> Optional[List[str]]:
         return None
 
 
+def _known_quarto_locations() -> List[Path]:
+    """Where editors and installers put a Quarto that is not on PATH (Positron, RStudio, Quarto itself)."""
+    home = Path.home()
+    out: List[Path] = []
+    for var in ("LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)"):
+        base = os.environ.get(var)
+        if not base:
+            continue
+        b = Path(base)
+        sub = Path("Programs") if var == "LOCALAPPDATA" else Path()
+        out += [
+            b / sub / "Positron" / "resources" / "app" / "quarto" / "bin" / "quarto.exe",
+            b / sub / "Quarto" / "bin" / "quarto.exe",
+            b / "RStudio" / "resources" / "app" / "bin" / "quarto" / "bin" / "quarto.exe",
+            b / "RStudio" / "bin" / "quarto" / "bin" / "quarto.exe",
+        ]
+    for app_dir in (Path("/Applications"), home / "Applications"):
+        out += [
+            app_dir / "Positron.app" / "Contents" / "Resources" / "app" / "quarto" / "bin" / "quarto",
+            app_dir / "RStudio.app" / "Contents" / "Resources" / "app" / "quarto" / "bin" / "quarto",
+            app_dir / "quarto" / "bin" / "quarto",
+        ]
+    out += [
+        Path("/usr/share/positron/resources/app/quarto/bin/quarto"),
+        Path("/usr/lib/rstudio/resources/app/bin/quarto/bin/quarto"),
+        Path("/opt/quarto/bin/quarto"),
+        home / ".local" / "bin" / "quarto",
+    ]
+    return out
+
+
+def _quarto_candidates() -> List[str]:
+    """Quarto executables to try, best first: QUARTO_PATH, PATH, then known install locations."""
+    found: List[str] = []
+    env = os.environ.get("QUARTO_PATH")
+    if env:
+        found.append(env)
+    on_path = shutil.which("quarto")
+    if on_path:
+        found.append(on_path)
+    for loc in _known_quarto_locations():
+        if loc.is_file():
+            found.append(str(loc))
+    seen, unique = set(), []
+    for c in found:
+        key = os.path.normcase(os.path.abspath(c))
+        if key not in seen:
+            seen.add(key)
+            unique.append(c)
+    return unique
+
+
 def find_engines() -> Engines:
-    quarto = shutil.which("quarto")
-    quarto_old = None
+    quarto, quarto_old = None, None
+    for candidate in _quarto_candidates():
+        v = _quarto_version(candidate)
+        if v and tuple(int(x) for x in v.split(".")[:2]) >= MIN_QUARTO:
+            quarto = candidate
+            break
+        if quarto_old is None:
+            quarto_old = v
     if quarto:
-        v = _quarto_version(quarto)
-        if not v or tuple(int(x) for x in v.split(".")[:2]) < MIN_QUARTO:
-            quarto, quarto_old = None, v
+        quarto_old = None
     try:
         import typst  # noqa: F401
 
@@ -81,7 +138,7 @@ def choose_engine(src: Path, engines: Engines, force: Optional[str] = None) -> s
     pandoc_usable = bool(engines.pandoc) and has_typst
     if Path(src).suffix.lower() == ".qmd":
         if not quarto_usable:
-            raise EngineError("Rendering .qmd needs Quarto 1.8+: https://quarto.org/docs/get-started/")
+            raise EngineError("Rendering .qmd needs Quarto 1.8+: https://quarto.org/docs/get-started/ (or set QUARTO_PATH to its quarto executable)")
         return "quarto"
     if force == "quarto" and not quarto_usable:
         raise EngineError("Quarto 1.8+ not found: https://quarto.org/docs/get-started/")
